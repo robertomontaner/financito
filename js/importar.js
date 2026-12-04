@@ -118,7 +118,27 @@ const H = {
   comision: /^\s*(fee|comisi)/i,
   estado: /^\s*(state|estado|status)\s*$/i,
   saldo: /saldo|balance/i,
+  impuesto: /^\s*(tax|taxes|impuesto|retenci)/i,
+  producto: /^\s*(producto|product)\s*$/i,
 };
+
+// Bancos españoles por el código de entidad del IBAN (los 4 dígitos tras «ESkk»): sirve para reconocer traspasos entre tus cuentas
+const ENTIDAD = { '0049': 'Santander', '0073': 'Openbank', '0081': 'Sabadell', '0128': 'Bankinter', '0182': 'BBVA', '0186': 'Mediolanum', '0239': 'EVO', '1465': 'ING', '1491': 'Triodos', '1544': 'MyInvestor', '1583': 'Revolut', '2080': 'Abanca', '2085': 'Ibercaja', '2095': 'Kutxabank', '2100': 'CaixaBank', '2103': 'Unicaja', '3058': 'Cajamar', '3035': 'Laboral Kutxa', '0061': 'Banca March', '0019': 'Deutsche Bank' };
+// Quita ruido de los conceptos: números de tarjeta, «CON LA TARJETA … EL fecha», el IBAN (se cambia por el nombre del banco)…
+export function limpiarConcepto(txt) {
+  let c = String(txt || '').replace(/\s+/g, ' ').trim();
+  const pago = /^(apple|google) pay:\s*/i.test(c) ? c.match(/^(apple|google) pay/i)[0].replace(/^./, (x) => x.toUpperCase()) : '';
+  c = c.replace(/^(apple|google) pay:\s*/i, '');
+  c = c.replace(/,?\s*CON LA TARJETA\s*:?\s*[\d*Xx]+(?:\s[\d*Xx]+)*(\s+EL\s+\d{4}-\d{2}-\d{2})?/i, '').replace(/\s+EL\s+\d{4}-\d{2}-\d{2}\s*$/i, '').replace(/\bEN LA TARJETA\b/i, 'en la tarjeta');
+  c = c.replace(/^COMPRA EN\s+/i, '');
+  c = c.replace(/\b\d(?:[ *Xx]?\d){11,18}\b/g, '').replace(/\s+EL\s+\d{4}-\d{2}-\d{2}\b/i, '').replace(/\*{2,}\d{4}/g, '');
+  c = c.replace(/\(?\b([A-Z]{2})(\d{2})\s?(\d{4})\s?(\d{4})\s?(\d{2})\s?(\d{10})\b\)?/g, (m, pais, k, ent) => (pais === 'ES' && ENTIDAD[ent] ? `· ${ENTIDAD[ent]}` : `· ${pais}…${m.replace(/\W/g, '').slice(-4)}`));
+  c = c.replace(/\s+([,·])/g, '$1').replace(/[,·\s]+$/, '').replace(/\s{2,}/g, ' ').trim();
+  return (c + (pago ? ` (${pago})` : '')) || String(txt || '').trim();
+}
+
+// Trade Republic: cada fila dice qué tipo de operación es; se traduce a un concepto legible
+const TR_TIPO = { BUY: 'Compra', SELL: 'Venta', DIVIDEND: 'Dividendo', INTEREST_PAYMENT: 'Intereses', SAVEBACK: 'Saveback', ROUNDUP: 'Redondeo', TAX_REFUND: 'Devolución de impuestos', CARD_TRANSACTION: 'Tarjeta', BENEFITS_SAVEBACK: 'Saveback', STOCK_PERK: 'Acción regalo' };
 export function guessMapping(table) {
   // la cabecera es la primera fila (de las 30 primeras) que nombra al menos una fecha y un importe
   let hi = table.slice(0, 30).findIndex((r) => r.some((c) => H.fecha.test(c)) && r.some((c) => H.importe.test(c) || H.cargo.test(c) || H.abono.test(c)));
@@ -135,8 +155,16 @@ export function guessMapping(table) {
   const map = {
     header: hi, fecha, concepto: txtCols[0] ?? -1, concepto2: txtCols[1] ?? -1, saldo: find(H.saldo), importe,
     cargo: importe < 0 ? find(H.cargo) : -1, abono: importe < 0 ? find(H.abono) : -1,
-    comision: find(H.comision), estado: find(H.estado), invertir: false,
+    comision: find(H.comision), estado: find(H.estado), impuesto: find(H.impuesto), producto: find(H.producto), productoVal: '', invertir: false,
   };
+  // Trade Republic (CSV de transacciones): fecha local, tipo de operación y nombre del valor
+  const tr = head.includes('transaction_id') && head.includes('asset_class') && head.includes('type');
+  if (tr) Object.assign(map, { perfil: 'tr', fecha: head.indexOf('date') >= 0 ? head.indexOf('date') : map.fecha, trTipo: head.indexOf('type'), trNombre: head.indexOf('name'), concepto: head.indexOf('description'), concepto2: -1 });
+  // extractos con varias «partes» (Revolut: cuenta y huchas/depósito): por defecto, la que más movimientos tiene
+  if (map.producto >= 0) {
+    const cuenta = {}; for (const r of table.slice(hi + 1)) { const v = String(r[map.producto] ?? '').trim(); if (v) cuenta[v] = (cuenta[v] || 0) + 1; }
+    const vals = Object.entries(cuenta).sort((a, b) => b[1] - a[1]); if (vals.length > 1) map.productoVal = vals[0][0]; else map.producto = -1;
+  }
   if (map.fecha < 0 || (map.importe < 0 && map.cargo < 0 && map.abono < 0)) { // sin cabecera reconocible: se adivina por el contenido
     const data = table.slice(hi, hi + 15); const cols = Math.max(...data.map((r) => r.length));
     const score = (fn) => [...Array(cols).keys()].map((k) => data.filter((r) => fn(r[k])).length);
@@ -154,19 +182,28 @@ export function rowsFromTable(table, map) {
     const fecha = parseDate(r[map.fecha]);
     let imp = map.importe >= 0 ? parseNum(r[map.importe]) : (Number.isNaN(parseNum(r[map.abono])) ? 0 : Math.abs(parseNum(r[map.abono]))) - (Number.isNaN(parseNum(r[map.cargo])) ? 0 : Math.abs(parseNum(r[map.cargo])));
     if (!fecha || Number.isNaN(imp) || Math.abs(imp) < 0.005) { if (fecha || r.some((x) => String(x ?? '').trim())) skipped++; continue; }
-    if (map.estado >= 0 && /revert|declin|fail|cancel|pend|rechaz|anulad/i.test(String(r[map.estado] ?? ''))) { skipped++; continue; }
+    if (map.producto >= 0 && map.productoVal && String(r[map.producto] ?? '').trim() !== map.productoVal) continue;
+    if (map.estado >= 0 && /revert|declin|fail|cancel|pend|rechaz|anulad|devuel/i.test(String(r[map.estado] ?? ''))) { skipped++; continue; }
     if (map.comision >= 0) { const f = parseNum(r[map.comision]); if (!Number.isNaN(f)) imp -= Math.abs(f); }
+    if (map.impuesto >= 0) { const f = parseNum(r[map.impuesto]); if (!Number.isNaN(f)) imp -= Math.abs(f); }
+    if (Math.abs(imp) < 0.005) { skipped++; continue; }
     if (map.invertir) imp = -imp;
-    const c1 = String(r[map.concepto] ?? '').replace(/\s+/g, ' ').trim(); const c2 = map.concepto2 >= 0 ? String(r[map.concepto2] ?? '').replace(/\s+/g, ' ').trim() : '';
+    let c1 = String(r[map.concepto] ?? '').replace(/\s+/g, ' ').trim(); const c2 = map.concepto2 >= 0 ? String(r[map.concepto2] ?? '').replace(/\s+/g, ' ').trim() : '';
+    let inv = false;
+    if (map.perfil === 'tr') {
+      const t = String(r[map.trTipo] ?? '').trim().toUpperCase(); const nom = String(r[map.trNombre] ?? '').trim();
+      if (TR_TIPO[t]) c1 = `${TR_TIPO[t]}${nom ? ` ${nom}` : ''}`;
+      inv = t === 'BUY' || t === 'SELL';
+    }
     const saldo = map.saldo >= 0 ? parseNum(r[map.saldo]) : NaN;
-    out.push({ fecha, importe: round2(imp), concepto: [c1, c2].filter(Boolean).join(' · ') || 'Movimiento', ...(Number.isNaN(saldo) ? {} : { saldo: round2(saldo) }) });
+    out.push({ fecha, importe: round2(imp), concepto: limpiarConcepto([c1, c2].filter(Boolean).join(' · ')) || 'Movimiento', ...(inv ? { inv: true } : {}), ...(Number.isNaN(saldo) ? {} : { saldo: round2(saldo) }) });
   }
   return { rows: out, skipped };
 }
 
 // ficheros: texto con la codificación correcta, o Excel con SheetJS
 let xlsxLib = null;
-const loadXLSX = () => (xlsxLib ??= new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload = () => res(window.XLSX); s.onerror = () => { xlsxLib = null; rej(new Error('No se pudo cargar el lector de Excel (¿sin conexión?)')); }; document.head.appendChild(s); }));
+export const loadXLSX = () => (xlsxLib ??= new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload = () => res(window.XLSX); s.onerror = () => { xlsxLib = null; rej(new Error('No se pudo cargar el lector de Excel (¿sin conexión?)')); }; document.head.appendChild(s); }));
 async function readFile(file) {
   const buf = await file.arrayBuffer(); const b = new Uint8Array(buf.slice(0, 8));
   const isZip = b[0] === 0x50 && b[1] === 0x4b; const isOle = b[0] === 0xd0 && b[1] === 0xcf;
@@ -174,6 +211,11 @@ async function readFile(file) {
     let text = null;
     if (!isZip && !isOle) { try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { text = new TextDecoder('windows-1252').decode(buf); } }
     if (text && !/<table/i.test(text)) return { kind: 'text', text }; // un «.xls» que en realidad es CSV
+    if (text && typeof DOMParser !== 'undefined') { // un «.xls» que en realidad es una página web (Openbank y otros): se lee la tabla directamente
+      const doc = new DOMParser().parseFromString(text, 'text/html');
+      const table = [...doc.querySelectorAll('tr')].filter((tr) => !tr.querySelector('tr')).map((tr) => [...tr.children].filter((c) => /^(TD|TH)$/.test(c.tagName)).map((c) => c.textContent.replace(/\s+/g, ' ').trim()));
+      if (table.length) return { kind: 'table', table };
+    }
     const XLSX = await loadXLSX();
     const wb = XLSX.read(text ?? buf, { type: text ? 'string' : 'array', cellDates: true });
     const sheets = wb.SheetNames.map((n) => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '' }));
@@ -190,16 +232,16 @@ const STOP = new Set('compra compras pago pagos tarjeta tarj transferencia trans
 const normTxt = (s) => String(s || '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 export const claveConcepto = (s) => normTxt(s).replace(/[^a-z ]+/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w)).slice(0, 3).join(' ');
 const KW = [
-  [/gasolin|gasoil|repsol|cepsa|galp|renfe|metro|parking|peaje|itv|taller|cabify|uber|bolt|taxi|emt\b|bus/, '601'],
-  [/vuelo|hotel|booking|airbnb|ryanair|vueling|iberia|wizz|easyjet|billete/, '605'],
+  [/gasolin|gasoil|repsol|cepsa|galp|plenergy|petroenergy|plenoil|ballenoil|exoil|autoil|petronor|\bshell\b|\bbp\b|renfe|ferrocarril|\bfgv\b|metro|parking|peaje|itv|taller|cabify|uber|bolt|taxi|emt\b|bus/, '601'],
+  [/vuelo|hotel|booking|airbnb|ryanair|vueling|iberia|wizz|easyjet|billete|europcar|hertz|sixt|avis\b/, '605'],
   [/regalo|floris|flores/, '606'],
   [/farmac|fisio|dentist|clinica|peluquer|optica|gimnas|decathlon|protein/, '602'],
   [/libreria|udemy|curso|amazon kindle|casa del libro|fnac/, '607'],
-  [/mercadona|lidl|carrefour|aldi|consum|dia\b|eroski|alcampo|hipercor|supermercado|primaprix|ikea|leroy|bricomart/, '600'],
-  [/restaurante|bar\b|cafe|cafeteria|glovo|just eat|uber eats|burger|mcdonald|kfc|telepizza|pizza|cerveceria|tapas|cine|entradas/, '603'],
+  [/mercadona|lidl|carrefour|aldi|consum|\bdia\b|eroski|alcampo|hipercor|supermercado|primaprix|ikea|leroy|bricomart|penny|kaufland|selgros|alimerka|charter|\bspar\b|ahorramas|bonpreu|masymas|pepco|action\b/, '600'],
+  [/restaurante|bar\b|cafe|coffee|cafeteria|glovo|just eat|uber eats|burger|mcdonald|kfc|telepizza|pizza|montaditos|heladeria|cerveceria|sidreria|tapas|cine|entradas/, '603'],
   [/netflix|spotify|hbo|disney|icloud|apple\.com|openai|chatgpt|claude|anthropic|digi|movistar|vodafone|orange|jazztel|google storage/, '629'],
 ];
-const KW_ING = [[/nomina|salario|payroll/, '700'], [/devolucion hacienda|aeat/, '778']];
+const KW_ING = [[/nomina|salario|payroll/, '700'], [/devolucion hacienda|aeat/, '778'], [/intereses|interest|dividendo|dividend/, '769']];
 
 function buildIndex(L) {
   const full = {}; const first = {};
@@ -230,10 +272,24 @@ function sugerir(L, idx, row, banco) {
   const ok = (code) => code && encaja(L, code, row.importe, banco) && C.isUsable(L.byCode[code]);
   let code = top(idx.full[k]); if (ok(code)) return [code, 'historial'];
   const f = k.split(' ')[0]; code = f.length >= 4 ? top(idx.first[f]) : ''; if (ok(code)) return [code, 'historial'];
-  // ¿menciona otra cuenta tuya? (traspaso)
+  // ¿menciona otra cuenta tuya? (traspaso). Vale el nombre entero o, si comparte banco con esta, la palabra que la distingue
+  // (en un extracto de Revolut, «A EUR Coche» es «Revolut Coche»)
   const propias = L.cuentas.filter((c) => ['dinero', 'deuda'].includes(kindOf(c)) && c.codigo !== banco && C.isUsable(c));
-  const men = propias.filter((c) => { const n = normTxt(c.nombre); return n.length >= 4 && t.includes(n); });
+  const pal = (x) => normTxt(x).split(/[^a-z0-9]+/).filter(Boolean);
+  const delBanco = new Set(pal(L.nombre(banco)));
+  const palabrasTxt = ` ${pal(row.concepto).join(' ')} `; const tieneP = (w) => palabrasTxt.includes(` ${w} `) && !new RegExp(`${w}-`).test(t);
+  const men = propias.filter((c) => {
+    const n = normTxt(c.nombre); if (n.length >= 4 && t.includes(n)) return true;
+    const dist = pal(c.nombre).filter((w) => !delBanco.has(w) && w.length >= 3 && !['cuenta', 'ahorro', 'eur'].includes(w));
+    return dist.length > 0 && dist.length < pal(c.nombre).length && dist.every(tieneP);
+  });
   if (men.length === 1) return [men[0].codigo, 'cuenta'];
+  // compra o venta de valores (Trade Republic): va a tu cuenta de inversión de ese mismo bróker
+  if (row.inv) {
+    const invs = L.cuentas.filter((c) => L.isInv(c.codigo) && c.codigo !== banco && C.isUsable(c));
+    const mismo = invs.filter((c) => pal(c.nombre).some((w) => w.length >= 4 && delBanco.has(w)));
+    const elegida = mismo[0] || (invs.length === 1 ? invs[0] : null); if (elegida) return [elegida.codigo, 'cuenta'];
+  }
   for (const [re, cd] of row.importe < 0 ? KW : KW_ING) if (re.test(t) && ok(cd)) return [cd, 'palabras'];
   return ['', ''];
 }
@@ -485,14 +541,17 @@ function pasoMapa(box, esc) {
     ${sep ? `<div class="two">${sel('cargo', 'Cargos (lo que sale)', true)}${sel('abono', 'Abonos (lo que entra)', true)}</div>` : sel('importe', 'Importe')}
     <div class="two">${sel('concepto2', 'Más detalle (opcional)', true)}${sel('saldo', 'Saldo (opcional)', true)}</div>
     <div class="two">${sel('comision', 'Comisión (opcional)', true)}${sel('estado', 'Estado (opcional)', true)}</div>
+    <div class="two">${sel('impuesto', 'Impuestos o retenciones (opcional)', true)}${sel('producto', 'Parte del extracto (opcional)', true)}</div>
+    ${m.producto >= 0 ? (() => { const vals = [...new Set(s.table.slice(m.header + 1).map((r) => String(r[m.producto] ?? '').trim()).filter(Boolean))]; return `<div class="field"><label class="lbl" for="mp_pval">Este extracto mezcla varias partes de la cuenta (por ejemplo la cuenta y una hucha). ¿Cuál importas aquí?</label><select id="mp_pval">${vals.map((v) => `<option ${v === m.productoVal ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select><div class="small muted">Las demás las importas aparte, cada una en su cuenta de Financito.</div></div>`; })() : ''}
     <label class="check small"><input type="checkbox" id="mp_inv" ${m.invertir ? 'checked' : ''}> Los gastos vienen en positivo (darles la vuelta a los signos)</label>
     </div>
     <div class="card" style="margin-top:12px"><div class="row between"><h3 style="margin:0">Vista previa</h3><span class="small muted">${rows.length} movimiento${rows.length === 1 ? '' : 's'}${skipped ? ` · ${skipped} fila${skipped > 1 ? 's' : ''} ignorada${skipped > 1 ? 's' : ''}` : ''}</span></div>
       <table class="ci-t keep" style="margin-top:6px"><thead><tr><th>Fecha</th><th>Concepto</th><th class="n">Importe</th></tr></thead><tbody>${rows.slice(0, 6).map((r) => `<tr><td>${esc(C.shortDate(r.fecha))}</td><td>${esc(r.concepto)}</td><td class="n ${r.importe < 0 ? 'neg' : 'pos'}">${eur(r.importe)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">No sale ningún movimiento con esta configuración.</td></tr>'}</tbody></table></div>
     <div class="row" style="gap:8px;margin-top:12px"><button class="btn" id="mpback">Atrás</button><button class="btn primary grow" id="mpok" ${rows.length ? '' : 'disabled'}>Seguir con ${rows.length} movimientos</button></div>`;
-  C.$$('[data-map]', box).forEach((x) => { x.onchange = () => { m[x.dataset.map] = Number(x.value); pasoMapa(box, esc); }; });
+  C.$$('[data-map]', box).forEach((x) => { x.onchange = () => { m[x.dataset.map] = Number(x.value); if (x.dataset.map === 'producto' && m.producto >= 0) m.productoVal = String(s.table[m.header + 1]?.[m.producto] ?? '').trim(); pasoMapa(box, esc); }; });
   C.$$('[data-sep]', box).forEach((b) => { b.onclick = () => { if (b.dataset.sep === '1') { m.cargo = m.cargo >= 0 ? m.cargo : m.importe; m.abono = m.abono >= 0 ? m.abono : -1; m.importe = -1; } else { m.importe = m.importe >= 0 ? m.importe : Math.max(m.cargo, m.abono, 0); } pasoMapa(box, esc); }; });
   C.$('#mp_inv').onchange = (e) => { m.invertir = e.target.checked; pasoMapa(box, esc); };
+  C.$('#mp_pval')?.addEventListener('change', (e) => { m.productoVal = e.target.value; pasoMapa(box, esc); });
   C.$('#mpback').onclick = () => { s.step = 'inicio'; viewImportar(); };
   C.$('#mpok').onclick = () => empezarConciliar(L, rows);
 }
@@ -529,7 +588,7 @@ function pasoClasificar(box, esc) {
   const cambios = n((r) => r.dec && (r.dec.tipo === 'nuevo' || r.dec.tipo === 'match')) + soloVis.filter((x) => x.borrar).length;
   const contrap = (r) => L.nombre(r.debe === banco ? r.haber : r.debe);
   const decTxt = (row) => {
-    const d = row.dec; if (!d) return row.estado === 'hecho' ? 'ya conciliado antes' : row.estado === 'previo' ? 'fuera: antes de tu apertura' : 'sin decidir';
+    const d = row.dec; if (!d) return row.estado === 'hecho' ? 'ya conciliado antes' : row.estado === 'previo' ? 'fuera: antes de tu apertura' : row.cat && row.estado === 'nuevo' ? `sin decidir · propongo ${L.nombre(row.cat)}` : 'sin decidir';
     if (d.tipo === 'match') { const r = L.rows.find((x) => String(x.id) === String(d.id)); return `es «${r?.concepto || '?'}»${d.ajustar ? ' (se ajusta a lo del banco)' : ''}`; }
     if (d.tipo === 'nuevo') return `nuevo → ${L.nombre(row.cat)}${row.imp ? ' (imprevisto)' : ''}`;
     return 'ignorado';

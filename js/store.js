@@ -100,6 +100,11 @@ export class SheetsStore {
   }
 
   sheetUrl() { return this.sheetId ? `https://docs.google.com/spreadsheets/d/${this.sheetId}/edit` : null; }
+  // duplicado de la hoja en tu Drive (copia de seguridad). La copia no lleva la marca de Financito, así que la app nunca la abre por error
+  async copiaDrive(name) {
+    await this.findSheet();
+    return this.api(`https://www.googleapis.com/drive/v3/files/${this.sheetId}/copy?fields=id,name,webViewLink`, { method: 'POST', body: JSON.stringify({ name, appProperties: { [APP_PROP]: '0', copia: todayISO() } }) });
+  }
 
   async findSheet() {
     if (this.sheetId) return this.sheetId;

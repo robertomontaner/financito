@@ -4,7 +4,7 @@ import { revisar, NIVEL } from './revision.js';
 import {
   Libro, TABLES, CLASES, uid, round2, num, truthy, todayISO, ym, addMonths, eur, fmt, MESES, mesLargo, normDate, cuadroPrestamo, participacion, pad, kindOf, KIND_LABEL, displayGroup, nextCode, lastDay, monthsBetween,
 } from './model.js';
-import { initImport, viewImportar, abrirImportar } from './importar.js';
+import { initImport, viewImportar, abrirImportar, loadXLSX } from './importar.js';
 
 // ---------------- estado y utilidades de UI ----------------
 const S = { store: null, libro: null, loading: false, mes: ym(todayISO()), year: Number(todayISO().slice(0, 4)), informe: 'libro', periodo: 'mes', apuntar: 'gasto', diario: { q: '', mes: '', cuenta: '', n: 80 } };
@@ -467,7 +467,7 @@ function render() {
   $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.r === r));
   $('#title').textContent = { inicio: 'Financito', mes: 'Mes', apuntar: 'Apuntar', diario: 'Movimientos', informes: 'Informes', ajustes: 'Ajustes', graficos: 'Gráficos', inversiones: 'Inversiones', importar: 'Importar' }[r] || 'Financito';
   pintarFranjaPrueba();
-  $('#topbar-actions').innerHTML = `${S.store.kind === 'demo' ? '<span class="chip">demo</span>' : ''}${S.store.kind === 'prueba' ? '<span class="chip warn">pruebas</span>' : ''}<a href="#/inversiones" class="iconbtn ${r === 'inversiones' ? 'on' : ''}" aria-label="Inversiones" title="Inversiones"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></a><a href="#/graficos" class="iconbtn ${r === 'graficos' ? 'on' : ''}" aria-label="Gráficos" title="Gráficos"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></a><button class="iconbtn bell" id="bell" aria-label="Por confirmar" title="Automáticos por confirmar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>${(() => { const n = avisos(); return n ? `<span class="badge">${n}</span>` : ''; })()}</button><a href="#/ajustes" class="iconbtn ${r === 'ajustes' ? 'on' : ''}" aria-label="Ajustes">⚙</a>`;
+  $('#topbar-actions').innerHTML = `${S.store.kind === 'demo' ? '<span class="chip">demo</span>' : ''}${S.store.kind === 'prueba' ? '<span class="chip warn">pruebas</span>' : ''}<a href="#/inversiones" class="iconbtn ${r === 'inversiones' ? 'on' : ''}" aria-label="Inversiones" title="Inversiones"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></a><a href="#/graficos" class="iconbtn ${r === 'graficos' ? 'on' : ''}" aria-label="Gráficos" title="Gráficos"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></a><button class="iconbtn bell" id="bell" aria-label="Por confirmar" title="Automáticos por confirmar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>${(() => { const n = avisos(); return n ? `<span class="badge">${n}</span>` : ''; })()}</button><a href="#/ajustes" class="iconbtn ${r === 'ajustes' ? 'on' : ''}" aria-label="Ajustes" title="Ajustes"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="6" r="2"/><path d="M4 6h8M16 6h4"/><circle cx="8" cy="12" r="2"/><path d="M4 12h2M10 12h10"/><circle cx="17" cy="18" r="2"/><path d="M4 18h11M19 18h1"/></svg></a>`;
   $('#bell').onclick = abrirConfirmar;
   view().classList.toggle('wide', ['graficos', 'informes', 'inversiones', 'importar'].includes(r));
   view().classList.toggle('cols', ['inicio', 'mes', 'ajustes'].includes(r));
@@ -578,6 +578,7 @@ function viewInicio() {
     ${S.autoMsg ? `<div class="banner">⚙ ${esc(S.autoMsg)}</div>` : ''}
     ${S.store.kind === 'demo' ? '<div class="banner warn">Estás en modo demo: los datos son de ejemplo y solo se guardan en este navegador.</div>' : ''}
     ${(() => { const v = hallazgos().vivos.filter((h) => h.nivel !== 'info'); const e = v.filter((h) => h.nivel === 'error').length; return v.length ? `<a class="banner ${e ? 'warn' : ''}" href="#/informes" data-inf="revision" style="display:block;text-decoration:none">🩺 La revisión ha encontrado ${e ? `${e} error${e > 1 ? 'es' : ''}${v.length > e ? ` y ${v.length - e} cosa${v.length - e > 1 ? 's' : ''} para revisar` : ''}` : `${v.length} cosa${v.length > 1 ? 's' : ''} para revisar`} →</a>` : ''; })()}
+    ${(() => { const u = L.config.ultima_copia; const d = u ? Math.round((Date.parse(todayISO()) - Date.parse(u)) / 864e5) : null; if (S.store.kind === 'demo' || L.activeRows.length < 30 || (d !== null && d <= 30)) return ''; return `<a class="banner" href="#/ajustes" data-ajgo="datos" style="display:block;text-decoration:none">💾 ${d === null ? 'Aún no has hecho ninguna copia de seguridad' : `Hace ${d} días de tu última copia de seguridad`}: hazla en un toque →</a>`; })()}
     <h1 style="text-transform:capitalize">${esc(mesLargo(mes))}</h1>
     ${(() => { const P = L.planMes(mes); if (P.previo) return ''; if (!P.hasPlan && L.fuentePlan(mes)) return `<a class="banner" href="#/mes" style="display:block;text-decoration:none">📝 Prepara el plan de ${esc(MESES_LARGOS_MES(mes))}: copia el del mes anterior y ajústalo →</a>`; return P.pendientes.length ? `<a class="banner" href="#/mes" style="display:block;text-decoration:none">📬 Reparto de ${esc(MESES_LARGOS_MES(mes))} pendiente: ${P.pendientes.length} traspaso${P.pendientes.length > 1 ? 's' : ''} por ${eur(P.pendientes.reduce((s2, l) => s2 + l.plan, 0), 0)} →</a>` : ''; })()}
     <div class="kpis g4">
@@ -599,6 +600,7 @@ function viewInicio() {
     <div class="card">${last.length ? `<ul class="list">${last.map((r) => rowItem(r)).join('')}</ul>` : '<div class="empty">Aún no hay movimientos. Pulsa <strong>+</strong> para apuntar el primero.</div>'}</div>
   `;
   $$('[data-inf]').forEach((a) => a.addEventListener('click', () => { S.informe = a.dataset.inf; }));
+  $$('[data-ajgo]').forEach((a) => a.addEventListener('click', () => { S.ajTab = a.dataset.ajgo; S.ajSec = null; LS.set('aj_tab', S.ajTab); }));
   $$('[data-cta]').forEach((li) => { li.onclick = () => { S.diario = { ...S.diario, cuenta: li.dataset.cta, mes: '', q: '' }; location.hash = '#/diario'; }; });
   $('#goap')?.addEventListener('click', apertura);
   bindRowItems();
@@ -2208,99 +2210,142 @@ async function ajustar(code, real, d) {
 }
 
 // ---------------- AJUSTES ----------------
+const AJ_TABS = [['cuentas', 'Cuentas'], ['auto', 'Automático'], ['categorias', 'Categorías'], ['datos', 'Datos']];
+const AJ_SECS = {
+  bancos: ['🏦', 'Bancos', 'Cuentas y efectivo'],
+  inversiones: ['📈', 'Inversiones', 'Brókers y fondos'],
+  bienes: ['🏠', 'Lo que tengo', 'Piso, coche y otros bienes'],
+  deudas: ['🏛️', 'Lo que debo', 'Hipoteca y préstamos'],
+};
 function viewAjustes() {
   const L = S.libro; const url = S.store.sheetUrl();
+  S.ajTab ??= LS.get('aj_tab') || 'cuentas'; if (!AJ_TABS.some(([k]) => k === S.ajTab)) S.ajTab = 'cuentas';
   const rec = (L.db.Recurrentes || []).filter((r) => r.nombre);
   const act = (L.db.Activos || []).filter((a) => a.nombre);
   const pre = (L.db.Prestamos || []).filter((p) => p.nombre);
   const groups = {}; L.cuentas.forEach((c) => (groups[KIND_LABEL[kindOf(c)]] ??= []).push(c));
   const listOf = (kinds) => L.cuentas.filter((c) => kinds.includes(kindOf(c)) && !SYS.has(c.codigo)).sort((a, b) => kinds.indexOf(kindOf(a)) - kinds.indexOf(kindOf(b)));
   const accLi = (c, saldo) => `<li class="tap" data-acc="${esc(c.codigo)}"><div class="grow"><div class="t">${esc(c.nombre)}${L.isInv(c.codigo) ? ' <span class="chip ok">inversión</span>' : ''}${c.codigo === L.principal ? ' <span class="chip ok">★ principal</span>' : ''}${c.codigo === L.fondo ? ' <span class="chip">fondo imprevistos</span>' : ''}${c.activa === 0 || c.activa === '0' ? ' <span class="chip">oculta</span>' : ''}</div><div class="s">${esc(displayGroup(c))}</div>${c.notas ? `<div class="cta-nota">📝 ${esc(c.notas)}</div>` : ''}</div>${saldo && L.inicio ? `<div class="amount">${eur(L.balanceToDate(c.codigo))}</div>` : ''}</li>`;
-  view().innerHTML = `
-    <h2 style="margin-top:4px">Mis cuentas</h2>
-    <div class="card"><p class="small muted" style="margin-top:0">Donde tienes (o debes) el dinero: bancos, efectivo, inversiones, bienes y deudas.</p>
-      <ul class="list">${listOf(['dinero', 'bien', 'deuda']).map((c) => accLi(c, true)).join('')}</ul>
-      <div class="row wrap" style="margin-top:8px"><button class="btn sm" data-new="dinero">+ Banco o inversión</button><button class="btn sm" data-new="bien">+ Bien</button><button class="btn sm" data-new="deuda">+ Deuda</button><button class="btn sm" id="bankmove">⇄ Cambiar de banco…</button><button class="btn sm" id="setprin">★ Cuenta principal…</button></div></div>
+  const actUl = `<ul class="list">${act.map((a) => { const am = L.activeRows.filter((r) => r.origen?.startsWith(`amort:${a.id}:`)).reduce((s, r) => s + r.importe, 0); return `<li class="tap" data-act="${esc(a.id)}"><div class="grow"><div class="t">${esc(a.nombre)}</div><div class="s">${eur(num(a.valor))}${num(a.vida_meses) ? ` · ${Math.round(num(a.vida_meses) / 12 * 10) / 10} años · amortizado ${eur(am)}` : ` · ${esc(L.nombre(String(a.cuenta)))} · sin amortizar`}</div>${num(a.vida_meses) ? `<div class="bar"><span style="width:${Math.min(100, am / Math.max(1, num(a.valor) - num(a.residual)) * 100)}%"></span></div>` : ''}</div></li>`; }).join('') || '<li class="muted">Ninguno. Se crean al apuntar una «Compra de activo» marcando «Amortizar».</li>'}</ul>`;
+  const preUl = `<ul class="list">${pre.map((p) => { const cq = cuadroPrestamo(p); const hoy = todayISO(); const next = cq.find((q) => q.fecha > hoy); const pend = [...cq].reverse().find((q) => q.fecha <= hoy)?.pendiente ?? num(p.capital); const f = participacion(p); return `<li class="tap" data-pre="${esc(p.id)}"><span class="pk-ic">🏛️</span><div class="grow"><div class="t">${esc(p.nombre)}${f < 1 ? ` <span class="chip">tu parte ${Math.round(f * 100)} %</span>` : ''}</div><div class="s">Cuota ${eur((cq[0]?.cuota || 0) * f)}${f < 1 ? ` (de ${eur(cq[0]?.cuota || 0)})` : ''} · ${esc(p.interes_anual)} % · te quedan ${eur(pend * f)}${next ? ` · próxima ${esc(next.fecha)}` : ''}</div></div></li>`; }).join('') || '<li class="muted">Ninguno</li>'}</ul>`;
+  const tabs = `<div class="seg">${AJ_TABS.map(([k, l]) => `<button data-ajt="${k}" class="${S.ajTab === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  let body = '';
 
-    <h2>Categorías</h2>
-    <div class="card"><h3 style="margin-top:0">De gasto</h3><ul class="list">${listOf(['gasto']).map((c) => accLi(c)).join('')}</ul>
-      <button class="btn sm" data-new="gasto" style="margin-top:8px">+ Categoría de gasto</button>
-      <h3>De ingreso</h3><ul class="list">${listOf(['ingreso']).map((c) => accLi(c)).join('')}</ul>
-      <button class="btn sm" data-new="ingreso" style="margin-top:8px">+ Tipo de ingreso</button></div>
+  if (S.ajTab === 'cuentas') {
+    const deSec = {
+      bancos: listOf(['dinero']).filter((c) => !L.isInv(c.codigo)),
+      inversiones: listOf(['dinero']).filter((c) => L.isInv(c.codigo)),
+      bienes: listOf(['bien']),
+      deudas: listOf(['deuda']),
+    };
+    const total = (k) => (L.inicio ? deSec[k].reduce((t, c) => t + L.balanceToDate(c.codigo), 0) : null);
+    const secHtml = (k) => {
+      const [ic, tit] = AJ_SECS[k];
+      const lista = `<ul class="list">${deSec[k].map((c) => accLi(c, true)).join('') || '<li class="muted">Ninguna todavía</li>'}</ul>`;
+      if (k === 'bancos') return `<h2>${ic} ${tit}</h2><div class="card">${lista}<div class="row wrap" style="margin-top:8px"><button class="btn sm" data-new="dinero">+ Banco o efectivo</button><button class="btn sm" id="setprin">★ Cuenta principal…</button><button class="btn sm" id="bankmove">⇄ Cambiar de banco…</button></div></div>`;
+      if (k === 'inversiones') return `<h2>${ic} ${tit}</h2><div class="card">${lista}<div class="row wrap" style="margin-top:8px"><button class="btn sm" data-new="dinero">+ Cuenta de inversión</button><a class="btn sm" href="#/inversiones">Seguimiento de rentabilidad →</a></div><p class="small muted" style="margin-bottom:0">Al crearla, elige el tipo «Inversión»: así lo que metas cuenta como invertido y no como gasto.</p></div>`;
+      if (k === 'bienes') return `<h2>${ic} ${tit}</h2><div class="card">${lista}<button class="btn sm" data-new="bien" style="margin-top:8px">+ Bien</button><h3>Se amortizan solos</h3>${actUl}<button class="btn sm" id="addact" style="margin-top:8px">+ Bien que se amortiza</button></div>`;
+      return `<h2>${ic} ${tit}</h2><div class="card">${lista}<button class="btn sm" data-new="deuda" style="margin-top:8px">+ Deuda</button><h3>Hipotecas y préstamos con cuotas</h3>${preUl}<button class="btn sm" id="addpre" style="margin-top:8px">+ Hipoteca o préstamo</button><p class="small muted" style="margin-bottom:0">Cada cuota se apunta sola separando intereses (gasto) y capital (baja la deuda). Si es compartida, pon tu parte.</p></div>`;
+    };
+    if (DESK.matches) body = Object.keys(AJ_SECS).map(secHtml).join('');
+    else if (S.ajSec && AJ_SECS[S.ajSec]) body = `<div class="aj-back"><button class="btn sm" id="ajback">‹ Cuentas</button></div>${secHtml(S.ajSec)}`;
+    else {
+      body = `<div class="aj-grid">${Object.entries(AJ_SECS).map(([k, [ic, tit, sub]]) => { const t = total(k); const n = deSec[k].length + (k === 'bienes' ? act.length : k === 'deudas' ? pre.length : 0); return `<button class="aj-tile" data-ajs="${k}"><span class="aj-ic">${ic}</span><strong>${tit}</strong><span class="small muted">${n ? `${deSec[k].length} cuenta${deSec[k].length === 1 ? '' : 's'}` : sub}</span>${t !== null && deSec[k].length ? `<span class="amount">${eur(t, 0)}</span>` : ''}</button>`; }).join('')}</div>
+        <p class="small muted">Toca lo que quieras ajustar. Bancos y categorías van siempre separados.</p>`;
+    }
+  }
 
+  if (S.ajTab === 'auto') {
+    body = `<h2>Automatizaciones mensuales</h2>
+    <div class="card"><ul class="list">${rec.map((r) => `<li class="tap" data-rec="${esc(r.id)}"><span class="pk-ic">${emojiFor(L.byCode[String(r.debe)])}</span><div class="grow"><div class="t">${esc(r.nombre)}</div><div class="s">Día ${esc(r.dia)} de cada mes · ${esc(L.nombre(String(r.haber)))} → ${esc(L.nombre(String(r.debe)))}</div></div><div class="amount">${eur(num(r.importe))}</div><span class="chip">${truthy(r.activo) ? 'activa' : 'pausada'}</span></li>`).join('') || '<li class="muted">Ninguna</li>'}</ul>
+      <button class="btn block" id="addrec" style="margin-top:8px">Añadir automatización</button>
+      <p class="small muted" style="margin-bottom:0">Cada mes, al abrir la app, se apuntan solas las que toquen y quedan en la campanita hasta que las confirmes. Si borras una generada, no se vuelve a crear.</p></div>
     <h2>Recordatorios</h2>
     <div class="card"><ul class="list">${S.libro.recordatorios().map((r) => `<li class="tap" data-recd="${esc(r.id)}"><span class="pk-ic">⏰</span><div class="grow"><div class="t">${esc(r.texto)}</div><div class="s">${esc(shortDate(r.fecha))} · ${esc(REPETIR[r.repetir || ''] || r.repetir)}${r.fecha <= todayISO() ? ' · <span class="neg">toca ya</span>' : ''}</div></div><a class="iconbtn" href="${esc(calendarUrl(r))}" target="_blank" rel="noopener" title="Añadir a Google Calendar" data-stop>📅</a></li>`).join('') || '<li class="muted">Ninguno. Ej.: «pasar el extracto de Revolut» cada mes, o «pagar el IVA del piso» en marzo.</li>'}</ul>
       <button class="btn block" id="addrecd" style="margin-top:8px">Añadir recordatorio</button>
       <div id="notifbox" style="margin-top:10px"></div>
-      <p class="small muted" style="margin-bottom:0">Salen en la campanita el día que toca. Financito no tiene servidor, así que el aviso del sistema solo llega al abrir la app; para que te suene el móvil aunque no la abras, usa 📅 y quedará en tu Google Calendar con su alarma.</p></div>
+      <p class="small muted" style="margin-bottom:0">Salen en la campanita el día que toca. Financito no tiene servidor, así que el aviso del sistema solo llega al abrir la app; para que te suene el móvil aunque no la abras, usa 📅 y quedará en tu Google Calendar.</p></div>`;
+  }
 
-    <h2>Automatizaciones mensuales</h2>
-    <div class="card"><ul class="list">${rec.map((r) => `<li class="tap" data-rec="${esc(r.id)}"><span class="pk-ic">${emojiFor(L.byCode[String(r.debe)])}</span><div class="grow"><div class="t">${esc(r.nombre)}</div><div class="s">Día ${esc(r.dia)} de cada mes · ${esc(L.nombre(String(r.haber)))} → ${esc(L.nombre(String(r.debe)))}</div></div><div class="amount">${eur(num(r.importe))}</div><span class="chip">${truthy(r.activo) ? 'activa' : 'pausada'}</span></li>`).join('') || '<li class="muted">Ninguna</li>'}</ul>
-      <button class="btn block" id="addrec" style="margin-top:8px">Añadir automatización</button>
-      <p class="small muted">Cada mes, al abrir la app, se apuntan solas las que toquen. Si borras una generada, no se vuelve a crear.</p></div>
-
-    <h2>Bienes</h2>
-    <div class="card"><ul class="list">${act.map((a) => { const am = L.activeRows.filter((r) => r.origen?.startsWith(`amort:${a.id}:`)).reduce((s, r) => s + r.importe, 0); return `<li class="tap" data-act="${esc(a.id)}"><div class="grow"><div class="t">${esc(a.nombre)}</div><div class="s">${eur(num(a.valor))}${num(a.vida_meses) ? ` · ${Math.round(num(a.vida_meses) / 12 * 10) / 10} años · amortizado ${eur(am)}` : ` · ${esc(L.nombre(String(a.cuenta)))} · sin amortizar`}</div>${num(a.vida_meses) ? `<div class="bar"><span style="width:${Math.min(100, am / Math.max(1, num(a.valor) - num(a.residual)) * 100)}%"></span></div>` : ''}</div></li>`; }).join('') || '<li class="muted">Ninguno. Se crean al apuntar una «Compra de activo» marcando «Amortizar».</li>'}</ul>
-      <button class="btn block" id="addact" style="margin-top:8px">Añadir activo</button></div>
-
-    <h2>Hipoteca y préstamos</h2>
-    <div class="card"><ul class="list">${pre.map((p) => { const cq = cuadroPrestamo(p); const hoy = todayISO(); const next = cq.find((q) => q.fecha > hoy); const pend = [...cq].reverse().find((q) => q.fecha <= hoy)?.pendiente ?? num(p.capital); const f = participacion(p); return `<li class="tap" data-pre="${esc(p.id)}"><span class="pk-ic">🏛️</span><div class="grow"><div class="t">${esc(p.nombre)}${f < 1 ? ` <span class="chip">tu parte ${Math.round(f * 100)} %</span>` : ''}</div><div class="s">Cuota ${eur((cq[0]?.cuota || 0) * f)}${f < 1 ? ` (de ${eur(cq[0]?.cuota || 0)})` : ''} · ${esc(p.interes_anual)} % · te quedan ${eur(pend * f)}${next ? ` · próxima ${esc(next.fecha)}` : ''}</div></div></li>`; }).join('') || '<li class="muted">Ninguno</li>'}</ul>
-      <button class="btn block" id="addpre" style="margin-top:8px">Añadir hipoteca o préstamo</button>
-      <p class="small muted">Cada cuota se apunta sola separando intereses (gasto 662) y capital (baja la deuda 170).</p></div>
-
-    <h2>Saldos iniciales</h2>
-    <div class="card"><p class="small muted" style="margin-top:0">${L.inicio ? `Tus saldos se cuentan desde el <strong>${esc(L.inicio)}</strong>. Los movimientos anteriores solo cuentan para las estadísticas de gasto.` : 'Lo que tienes en cada banco (y lo que debes) el día que empiezas a usar Financito. Sin esto, la app no sabe cuánto dinero tienes.'}</p><button class="btn block ${L.inicio ? '' : 'primary'}" id="apertura">${L.inicio ? 'Añadir o corregir saldos iniciales' : 'Introducir saldos iniciales'}</button></div>
-
+  if (S.ajTab === 'categorias') {
+    body = `<h2>De gasto</h2><div class="card"><ul class="list">${listOf(['gasto']).map((c) => accLi(c)).join('')}</ul>
+      <button class="btn sm" data-new="gasto" style="margin-top:8px">+ Categoría de gasto</button></div>
+    <h2>De ingreso</h2><div class="card"><ul class="list">${listOf(['ingreso']).map((c) => accLi(c)).join('')}</ul>
+      <button class="btn sm" data-new="ingreso" style="margin-top:8px">+ Tipo de ingreso</button></div>
     <h2>Avanzado</h2>
     <details class="card"><summary>Plan contable completo (${L.cuentas.length} cuentas con su código)</summary>
       <p class="small muted">Así guarda Financito todo por debajo, con la numeración del Plan General Contable: 2 bienes, 5 bancos e inversiones, 6 gastos, 7 ingresos, 1 patrimonio y deudas.</p>
       ${Object.entries(groups).map(([g, list]) => `<h3>${esc(g)}</h3><ul class="list">${list.map((c) => `<li class="tap" data-acc="${esc(c.codigo)}"><div class="grow"><div class="t">${esc(c.nombre)}${L.isInv(c.codigo) ? ' <span class="chip ok">inversión</span>' : ''}${c.activa === 0 || c.activa === '0' ? ' <span class="chip">oculta</span>' : ''}</div><div class="s">${esc(c.codigo)} · ${esc(c.tipo)}</div></div></li>`).join('')}</ul>`).join('')}
-    </details>
+    </details>`;
+  }
 
-    <h2>Datos</h2>
+  if (S.ajTab === 'datos') {
+    const ult = L.config.ultima_copia; const dias = ult ? Math.round((Date.parse(todayISO()) - Date.parse(ult)) / 864e5) : null;
+    body = `<h2>Copia de seguridad</h2>
+    <div class="card stack"><p class="small ${dias === null || dias > 30 ? 'neg' : 'muted'}" style="margin:0">${dias === null ? 'Aún no has hecho ninguna copia.' : dias === 0 ? 'Última copia: hoy.' : `Última copia: hace ${dias} día${dias === 1 ? '' : 's'}.`}</p>
+      ${S.store.kind === 'google' ? '<button class="btn block primary" id="bkdrive">Copia en tu Google Drive</button>' : ''}
+      <button class="btn block" id="bkxlsx">Descargar en Excel</button>
+      <button class="btn block" id="exp">Descargar para restaurar (JSON)</button>
+      <p class="small muted" style="margin:0">La de Drive es un duplicado de tu hoja con la fecha en el nombre. El JSON es el que Financito puede volver a cargar (abajo, «Importar archivo de Financito»).</p></div>
+    <h2>Traer movimientos</h2>
+    <div class="card stack">
+      <a class="btn block" href="#/importar" id="impext">Importar extracto del banco</a>
+      <button class="btn block" id="impcl">Importar con ayuda de Claude (Excel, capturas…)</button>
+      <label class="btn block" for="imp">Importar archivo de Financito (JSON)</label><input type="file" id="imp" accept=".json,application/json" hidden></div>
+    <h2>Revisar y probar</h2>
+    <div class="card stack">
+      <button class="btn block" id="gorev2">🩺 Revisión de errores y duplicados</button>
+      ${S.store.kind === 'prueba' ? '<p class="small muted" style="margin:0">Estás en modo pruebas (franja de arriba).</p>' : '<button class="btn block" id="prueba">🧪 Modo pruebas (una copia: tu hoja no se toca)</button>'}</div>
+    <h2>Saldos iniciales</h2>
+    <div class="card"><p class="small muted" style="margin-top:0">${L.inicio ? `Tus saldos se cuentan desde el <strong>${esc(L.inicio)}</strong>. Los movimientos anteriores solo cuentan para las estadísticas de gasto.` : 'Lo que tienes en cada banco (y lo que debes) el día que empiezas a usar Financito. Sin esto, la app no sabe cuánto dinero tienes.'}</p><button class="btn block ${L.inicio ? '' : 'primary'}" id="apertura">${L.inicio ? 'Añadir o corregir saldos iniciales' : 'Introducir saldos iniciales'}</button></div>
+    <h2>Sesión</h2>
     <div class="card stack">
       ${url ? `<a class="btn block" href="${esc(url)}" target="_blank" rel="noopener">Abrir la hoja en Google Sheets ↗</a>` : ''}
-      <a class="btn block primary" href="#/importar" id="impext">Importar extracto del banco</a>
-      <button class="btn block" id="impcl">Importar con ayuda de Claude (Excel, capturas…)</button>
-      <label class="btn block" for="imp">Importar archivo de Financito (JSON)</label><input type="file" id="imp" accept=".json,application/json" hidden>
-      <button class="btn block" id="exp">Descargar copia de seguridad (JSON)</button>
-      <button class="btn block" id="gorev2">🩺 Revisar errores y duplicados</button>
-      ${S.store.kind === 'prueba' ? '' : '<button class="btn block" id="prueba">🧪 Modo pruebas (una copia: tu hoja no se toca)</button>'}
       ${S.store.kind === 'demo' ? '<button class="btn block" id="resetdemo">Reiniciar datos de ejemplo</button>' : ''}
       <button class="btn block danger" id="logout">${S.store.kind === 'demo' ? 'Salir del modo demo' : 'Cerrar sesión'}</button>
     </div>
     <p class="small muted center" style="margin-top:18px">${S.store.kind === 'demo' ? 'Modo demo · datos solo en este navegador' : S.store.kind === 'prueba' ? 'Modo pruebas · copia en este navegador' : 'Datos en tu Google Sheets'} · ${L.activeRows.length} movimientos</p>`;
+  }
 
+  view().innerHTML = tabs + body;
+
+  $$('[data-ajt]').forEach((b) => { b.onclick = () => { S.ajTab = b.dataset.ajt; S.ajSec = null; LS.set('aj_tab', S.ajTab); viewAjustes(); scrollTo(0, 0); }; });
+  $$('[data-ajs]').forEach((b) => { b.onclick = () => { S.ajSec = b.dataset.ajs; viewAjustes(); scrollTo(0, 0); }; });
+  $('#ajback')?.addEventListener('click', () => { S.ajSec = null; viewAjustes(); });
   $$('[data-rec]').forEach((li) => { li.onclick = () => editRecurrente(li.dataset.rec); });
-  $('#addrec').onclick = () => editRecurrente(null);
-  $('#addrecd').onclick = () => editRecordatorio(null);
+  $('#addrec')?.addEventListener('click', () => editRecurrente(null));
+  $('#addrecd')?.addEventListener('click', () => editRecordatorio(null));
   $$('[data-recd]').forEach((li) => { li.onclick = (e) => { if (e.target.closest('[data-stop]')) return; editRecordatorio(li.dataset.recd); }; });
   const nb = $('#notifbox');
-  if (typeof Notification === 'undefined') nb.innerHTML = '<p class="small muted" style="margin:0">Este navegador no permite avisos del sistema.</p>';
-  else if (Notification.permission === 'granted') nb.innerHTML = '<p class="small" style="margin:0">🔔 Avisos del sistema activados en este dispositivo.</p>';
-  else if (Notification.permission === 'denied') nb.innerHTML = '<p class="small muted" style="margin:0">Los avisos del sistema están bloqueados en este navegador (se cambia en sus ajustes).</p>';
-  else { nb.innerHTML = '<button class="btn sm" id="notifon">🔔 Activar avisos del sistema</button>'; $('#notifon').onclick = async () => { await Notification.requestPermission(); notificarRecordatorios(); render(); }; }
+  if (nb) {
+    if (typeof Notification === 'undefined') nb.innerHTML = '<p class="small muted" style="margin:0">Este navegador no permite avisos del sistema.</p>';
+    else if (Notification.permission === 'granted') nb.innerHTML = '<p class="small" style="margin:0">🔔 Avisos del sistema activados en este dispositivo.</p>';
+    else if (Notification.permission === 'denied') nb.innerHTML = '<p class="small muted" style="margin:0">Los avisos del sistema están bloqueados en este navegador (se cambia en sus ajustes).</p>';
+    else { nb.innerHTML = '<button class="btn sm" id="notifon">🔔 Activar avisos del sistema</button>'; $('#notifon').onclick = async () => { await Notification.requestPermission(); notificarRecordatorios(); render(); }; }
+  }
   $$('[data-act]').forEach((li) => { li.onclick = () => editActivo(li.dataset.act); });
-  $('#addact').onclick = () => editActivo(null);
-  $('#bankmove').onclick = cambioBanco;
-  $('#setprin').onclick = cfgMes;
+  $('#addact')?.addEventListener('click', () => editActivo(null));
+  $('#bankmove')?.addEventListener('click', cambioBanco);
+  $('#setprin')?.addEventListener('click', cfgMes);
   $$('[data-pre]').forEach((li) => { li.onclick = () => editPrestamo(li.dataset.pre); });
-  $('#addpre').onclick = () => editPrestamo(null);
+  $('#addpre')?.addEventListener('click', () => editPrestamo(null));
   $$('[data-acc]').forEach((li) => { li.onclick = () => editCuenta(li.dataset.acc); });
   $$('[data-new]').forEach((b) => { b.onclick = () => editCuenta(null, b.dataset.new); });
-  $('#apertura').onclick = apertura;
-  $('#imp').onchange = importar;
-  $('#impext').onclick = (e) => { e.preventDefault(); abrirImportar('extracto'); };
-  $('#impcl').onclick = () => abrirImportar('claude');
-  $('#exp').onclick = exportar;
-  $('#gorev2').onclick = () => { S.informe = 'revision'; location.hash = '#/informes'; };
+  $('#apertura')?.addEventListener('click', apertura);
+  $('#imp')?.addEventListener('change', importar);
+  $('#impext')?.addEventListener('click', (e) => { e.preventDefault(); abrirImportar('extracto'); });
+  $('#impcl')?.addEventListener('click', () => abrirImportar('claude'));
+  $('#exp')?.addEventListener('click', () => copiaSeguridad('json'));
+  $('#bkxlsx')?.addEventListener('click', () => copiaSeguridad('xlsx'));
+  $('#bkdrive')?.addEventListener('click', () => copiaSeguridad('drive'));
+  $('#gorev2')?.addEventListener('click', () => { S.informe = 'revision'; location.hash = '#/informes'; });
   $('#prueba')?.addEventListener('click', entrarPrueba);
   $('#resetdemo')?.addEventListener('click', async () => { if (!confirm('¿Reiniciar los datos de ejemplo?')) return; S.store.reset(); await reload({ automations: true }); render(); });
-  $('#logout').onclick = () => {
+  $('#logout')?.addEventListener('click', () => {
     if (!confirm(S.store.kind === 'demo' ? '¿Salir del modo demo?' : '¿Cerrar sesión?')) return;
     if (S.store.kind !== 'demo') auth.logout();
     LS.set('mode', ''); S.libro = null; location.hash = ''; location.reload();
-  };
+  });
 }
 
 const CLASE_OPTS = Object.entries(CLASES).filter(([k]) => ['corriente', 'imprevisto', 'traspaso', 'ingreso', 'patrimonial'].includes(k));
@@ -2459,11 +2504,29 @@ async function importar(e) {
   const file = e.target.files[0]; if (!file) return;
   try { abrirImportar('claude', { autoText: await file.text() }); } catch (err) { fail(err); } finally { e.target.value = ''; }
 }
-function exportar() {
+function exportar() { return copiaSeguridad('json'); }
+// Copia de seguridad: JSON (para restaurar), Excel (una pestaña por tabla) o un duplicado de la hoja en tu Drive
+async function copiaSeguridad(tipo) {
   const db = structuredClone(S.libro.db); Object.values(db).forEach((t) => t.forEach?.((o) => delete o._row));
-  const blob = new Blob([JSON.stringify(db, null, 1)], { type: 'application/json' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `libro-${todayISO()}.json`; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  const fecha = todayISO(); const bajar = (blob, nombre) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
+  try {
+    if (tipo === 'json') bajar(new Blob([JSON.stringify(db, null, 1)], { type: 'application/json' }), `financito-copia-${fecha}.json`);
+    if (tipo === 'xlsx') {
+      toast('Preparando el Excel…'); const XLSX = await loadXLSX(); const wb = XLSX.utils.book_new();
+      for (const [t, cols] of Object.entries(TABLES)) {
+        const filas = (db[t] || []).map((o) => cols.map((k) => { const v = o[k]; return k === 'importe' || k === 'valor' || k === 'capital' || k === 'saldo' ? (v === '' || v === undefined ? '' : num(v)) : v ?? ''; }));
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([cols, ...filas]), t);
+      }
+      bajar(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `financito-copia-${fecha}.xlsx`);
+    }
+    if (tipo === 'drive') {
+      toast('Haciendo la copia en tu Drive…');
+      const f = await S.store.copiaDrive(`Financito · copia de seguridad ${fecha}`);
+      toast('✓ Copia guardada en tu Google Drive');
+      if (f?.webViewLink && confirm('Copia guardada en tu Google Drive. ¿Abrirla?')) open(f.webViewLink, '_blank', 'noopener');
+    }
+    if (S.store.kind !== 'prueba') { await setConfig('ultima_copia', fecha); await reload(); if (location.hash.startsWith('#/ajustes')) viewAjustes(); }
+  } catch (e) { fail(e); }
 }
 
 // ---------------- service worker ----------------
