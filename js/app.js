@@ -1319,7 +1319,7 @@ const RANGOS = [
   ['7d', '7 días'], ['semana', 'Esta semana'], ['mes', 'Este mes'], ['mespasado', 'Mes pasado'], ['30d', '30 días'],
   ['trim', 'Trimestre'], ['3m', '3 meses'], ['ano', 'Este año'], ['12m', '12 meses'], ['todo', 'Todo'], ['custom', 'Elegir fechas'],
 ];
-S.g ??= { r: 'mes', off: 0, from: '', to: '', cat: '', banco: '', blq: '', imp: false, rep: true };
+S.g ??= { r: 'mes', off: 0, from: '', to: '', cat: '', banco: '', blq: '', imp: false, rev: false, rep: true };
 
 // rango [from, to] del preset con desplazamiento (‹ ›)
 function gRange() {
@@ -1442,7 +1442,8 @@ async function viewGraficos() {
       </div>
       ${g.r === 'custom' ? `<div class="two"><div class="field"><label class="lbl">Desde</label><input type="date" id="gf" value="${esc(from)}"></div><div class="field"><label class="lbl">Hasta</label><input type="date" id="gt" value="${esc(to)}"></div></div>` : ''}
       <div class="gchips">${pickBtn('cat', '🔍 Categoría', g.cat)}${pickBtn('banco', '🔍 Banco', g.banco)}
-        <button class="gchip sel ${g.imp ? 'on' : ''}" data-imp aria-pressed="${g.imp}">${g.imp ? '✓ ' : ''}Con imprevistos</button></div>
+        <button class="gchip sel ${g.imp ? 'on' : ''}" data-imp aria-pressed="${g.imp}">${g.imp ? '✓ ' : ''}Con imprevistos</button>
+        <button class="gchip sel ${g.rev ? 'on' : ''}" data-rev aria-pressed="${!!g.rev}">${g.rev ? '✓ ' : ''}Con variación de inversiones</button></div>
     </div>`;
 
   const bind = () => {
@@ -1451,6 +1452,7 @@ async function viewGraficos() {
     $('#gf')?.addEventListener('change', (e) => { g.from = e.target.value; viewGraficos(); });
     $('#gt')?.addEventListener('change', (e) => { g.to = e.target.value; viewGraficos(); });
     $('[data-imp]').onclick = () => { g.imp = !g.imp; viewGraficos(); };
+    $('[data-rev]').onclick = () => { g.rev = !g.rev; viewGraficos(); };
     $$('[data-clear]', view()).forEach((b) => { b.onclick = () => { g.cat = ''; g.banco = ''; g.blq = ''; viewGraficos(); scrollTo(0, 0); }; });
     $$('[data-pick]', view()).forEach((b) => {
       b.onclick = () => {
@@ -1469,11 +1471,17 @@ async function viewGraficos() {
   // ---------- datos del periodo ----------
   // revalorizaciones y descuadres del cierre (659/759/663/763) no son gasto ni ingreso de tu día a día:
   // en el panorama van aparte, como un tramo propio después del ahorro
-  const AJ = new Set(['659', '759', '663', '763']); const noAj = (x) => !AJ.has(x.code);
+  // con «Con variación de inversiones» (g.rev) las revalorizaciones (663/763) sí entran como ingreso/gasto; los descuadres (659/759) siempre van aparte
+  const REV = new Set(['663', '763']); const DESC = new Set(['659', '759']);
+  const noAj = (x) => !DESC.has(x.code) && (g.rev || !REV.has(x.code));
   const gMovsReal = (a, b) => { const m = gMovs(a, b); return { ...m, ingresos: m.ingresos.filter(noAj), gastos: m.gastos.filter(noAj) }; };
   const cur = gMovs(from, to);
-  let ajNet = 0;
-  if (!lupa) { ajNet = round2(sumV(cur.ingresos.filter((x) => !noAj(x))) - sumV(cur.gastos.filter((x) => !noAj(x)))); cur.ingresos = cur.ingresos.filter(noAj); cur.gastos = cur.gastos.filter(noAj); }
+  let ajNet = 0; let revNet = 0; let descNet = 0;
+  if (!lupa) {
+    const net = (set) => round2(sumV(cur.ingresos.filter((x) => set.has(x.code))) - sumV(cur.gastos.filter((x) => set.has(x.code))));
+    revNet = g.rev ? 0 : net(REV); descNet = net(DESC); ajNet = round2(revNet + descNet);
+    cur.ingresos = cur.ingresos.filter(noAj); cur.gastos = cur.gastos.filter(noAj);
+  }
   const gastosAll = cur.gastos; const impAll = gastosAll.filter((x) => x.imp);
   const gastos = g.imp ? gastosAll : gastosAll.filter((x) => !x.imp);
   const { unit, out: B } = gBuckets(from, to);
@@ -1498,7 +1506,8 @@ async function viewGraficos() {
     }
     wf += wfRow(`= ${A >= 0 ? 'Ahorro' : 'Te has comido ahorro'}`, eur(A, 0), 0, A, A >= 0 ? v.s[2] : 'var(--neg)', '', I > 0 ? `${fmt((A / I) * 100, 0)} % de lo que entra` : '', true);
     if (Math.abs(ajNet) >= 0.5) {
-      wf += wfRow(`${ajNet >= 0 ? '+' : '−'} Revalorizaciones y descuadres`, eur(ajNet, 0), A, R, 'var(--muted)', '', 'del cierre de saldos: mercado y lo que no se apuntó');
+      if (Math.abs(revNet) >= 0.5) wf += wfRow(`${revNet >= 0 ? '+' : '−'} Variación de inversiones`, eur(revNet, 0), A, A + revNet, 'var(--muted)', '', 'lo que ha movido el mercado');
+      if (Math.abs(descNet) >= 0.5) wf += wfRow(`${descNet >= 0 ? '+' : '−'} Descuadres`, eur(descNet, 0), A + revNet, R, 'var(--line)', '', 'lo que no se apuntó (cierre de saldos)');
       wf += wfRow('= Resultado total', eur(R, 0), 0, R, R >= 0 ? v.s[2] : 'var(--neg)', '', 'lo que de verdad ha cambiado tu dinero', true);
     }
     const aplRows = APL_DEF.filter(([k]) => Math.abs(apl[k]) >= 0.5);
@@ -1520,7 +1529,7 @@ async function viewGraficos() {
       <div class="kpis g4">
         <div class="kpi"><div class="lbl">Ingresos</div><div class="val">${eur(I, 0)}</div>${cmp(I, rI('media'), 'tu media', true) || cmp(I, rI('ly'), 'hace un año', true)}</div>
         <div class="kpi"><div class="lbl">Gastos</div><div class="val">${eur(GT, 0)}</div>${impAll.length ? `<div class="small muted">${eur(sumV(impAll), 0)} son imprevistos</div>` : ''}${cmp(GT, rG('media'), 'tu media', false)}</div>
-        <div class="kpi"><div class="lbl">Ahorro</div><div class="val ${A < 0 ? 'neg' : 'pos'}">${eur(A, 0)}</div><div class="small muted">${I > 0 ? `${fmt((A / I) * 100, 0)} % de lo que entra` : 'ingresos − gastos'}${Math.abs(ajNet) >= 0.5 ? ` · aparte, ${eur(ajNet, 0)} de revalorizaciones y descuadres` : ''}</div>${cmp(A, rA('media'), 'tu media', true)}</div>
+        <div class="kpi"><div class="lbl">Ahorro</div><div class="val ${A < 0 ? 'neg' : 'pos'}">${eur(A, 0)}</div><div class="small muted">${I > 0 ? `${fmt((A / I) * 100, 0)} % de lo que entra` : 'ingresos − gastos'}${Math.abs(ajNet) >= 0.5 ? ` · aparte, ${eur(ajNet, 0)} de ${[Math.abs(revNet) >= 0.5 && 'inversiones', Math.abs(descNet) >= 0.5 && 'descuadres'].filter(Boolean).join(' y ')}` : ''}</div>${cmp(A, rA('media'), 'tu media', true)}</div>
         <div class="kpi"><div class="lbl">De ello, invertido</div><div class="val">${eur(inv, 0)}</div><div class="small muted">${A > 0 ? `${fmt((inv / A) * 100, 0)} % de tu ahorro` : 'dinero nuevo a inversión'}</div></div>
       </div>
       <div class="ggrid">
