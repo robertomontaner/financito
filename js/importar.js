@@ -189,14 +189,16 @@ export function rowsFromTable(table, map) {
     if (Math.abs(imp) < 0.005) { skipped++; continue; }
     if (map.invertir) imp = -imp;
     let c1 = String(r[map.concepto] ?? '').replace(/\s+/g, ' ').trim(); const c2 = map.concepto2 >= 0 ? String(r[map.concepto2] ?? '').replace(/\s+/g, ' ').trim() : '';
-    let inv = false;
+    let inv = false; let corto = '';
+    const orig = [c1, c2].filter(Boolean).join(' · ') || 'Movimiento';
     if (map.perfil === 'tr') {
       const t = String(r[map.trTipo] ?? '').trim().toUpperCase(); const nom = String(r[map.trNombre] ?? '').trim();
-      if (TR_TIPO[t]) c1 = `${TR_TIPO[t]}${nom ? ` ${nom}` : ''}`;
+      if (TR_TIPO[t] && !/^TRANSFER/.test(t)) corto = `${TR_TIPO[t]}${nom ? ` ${nom}` : ''}`;
       inv = t === 'BUY' || t === 'SELL';
     }
     const saldo = map.saldo >= 0 ? parseNum(r[map.saldo]) : NaN;
-    out.push({ fecha, importe: round2(imp), concepto: limpiarConcepto([c1, c2].filter(Boolean).join(' · ')) || 'Movimiento', ...(inv ? { inv: true } : {}), ...(Number.isNaN(saldo) ? {} : { saldo: round2(saldo) }) });
+    // el concepto se queda tal cual lo da el banco; «corto» es la versión limpia, que se usa para proponer y que puedes elegir
+    out.push({ fecha, importe: round2(imp), concepto: orig, corto: corto || limpiarConcepto(orig), ...(inv ? { inv: true } : {}), ...(Number.isNaN(saldo) ? {} : { saldo: round2(saldo) }) });
   }
   return { rows: out, skipped };
 }
@@ -303,12 +305,16 @@ function sugerir(L, idx, row, banco) {
 const ddias = (a, b) => Math.round((new Date(`${a}T12:00:00`) - new Date(`${b}T12:00:00`)) / 864e5);
 const hash = (s) => { let h = 2166136261; for (const ch of s) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
 const signoEn = (r, banco) => (r.debe === banco ? r.importe : -r.importe);
+// `conciliado` guarda «banco:hash» por cada extracto con el que se ha enlazado (separados por espacios): un traspaso
+// entre dos cuentas tuyas se concilia una vez con cada extracto. Un hash sin banco (versiones anteriores) vale para todas.
+export const tokensConc = (r) => String(r.conciliado || '').split(/\s+/).filter(Boolean);
+const concPara = (r, banco) => tokensConc(r).some((t) => !t.includes(':') || t.startsWith(`${banco}:`));
 export function conciliar(L, banco, rows) {
   const hechos = new Set();
-  for (const r of L.activeRows) { if (r.conciliado) hechos.add(String(r.conciliado)); if (String(r.origen).startsWith('ext:')) hechos.add(String(r.origen).slice(4)); }
+  for (const r of L.activeRows) { for (const t of tokensConc(r)) hechos.add(t.split(':').pop()); if (String(r.origen).startsWith('ext:')) hechos.add(String(r.origen).slice(4)); }
   const vivos = rows.filter((r) => !r.previo);
   const fs = vivos.map((r) => r.fecha).sort(); const ini = fs[0] || ''; const fin = fs[fs.length - 1] || '';
-  const pool = L.activeRows.filter((r) => (r.debe === banco || r.haber === banco) && !['apertura'].includes(r.clase) && !r.conciliado && !String(r.origen).startsWith('ext:')
+  const pool = L.activeRows.filter((r) => (r.debe === banco || r.haber === banco) && !['apertura'].includes(r.clase) && !concPara(r, banco) && !(String(r.origen).startsWith('ext:') && !r.conciliado)
     && (!ini || (r.fecha >= addDaysISO(ini, -10) && r.fecha <= addDaysISO(fin, 10))));
   const usados = new Set();
   for (const row of rows) {
@@ -338,8 +344,9 @@ export function prepararFilas(L, banco, base) {
   const rows = base.filter((r) => r.fecha).map((r, i) => {
     const k = `${banco}|${r.fecha}|${r.importe}|${claveConcepto(r.concepto)}`; seen[k] = (seen[k] || 0) + 1;
     const h = hash(`${k}|${seen[k]}`);
-    const row = { i, ...r, hash: h, origen: `ext:${h}`, cat: '', src: '', imp: false, previo: !!L.inicio && r.fecha < L.inicio };
-    [row.cat, row.src] = sugerir(L, idx, row, banco);
+    const corto = r.corto || limpiarConcepto(r.concepto);
+    const row = { i, ...r, orig: r.concepto, corto, hash: h, origen: `ext:${h}`, cat: '', src: '', imp: false, previo: !!L.inicio && r.fecha < L.inicio };
+    [row.cat, row.src] = sugerir(L, idx, { ...row, concepto: `${corto} · ${r.concepto}` }, banco);
     return row;
   });
   return rows.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.i - b.i);
@@ -353,12 +360,12 @@ export function planConciliacion(L, banco, rows, soloFin) {
     if (d.tipo === 'match') {
       const r = byId.get(String(d.id)); if (!r) continue;
       const auto = /^(rec|pres):/.test(String(r.origen));
-      upd.push({ ...r, conciliado: row.hash, ...(auto ? { confirmado: 1 } : {}), ...(d.ajustar ? { importe: round2(Math.abs(row.importe)), fecha: row.fecha } : {}) });
+      upd.push({ ...r, conciliado: [...tokensConc(r), `${banco}:${row.hash}`].join(' '), ...(auto ? { confirmado: 1 } : {}), ...(d.ajustar ? { importe: round2(Math.abs(row.importe)), fecha: row.fecha } : {}) });
     } else if (d.tipo === 'nuevo' && row.cat) {
       const k = kindOf(L.byCode[row.cat] || {}); const out = row.importe < 0;
       const [debe, haber] = out ? [row.cat, banco] : [banco, row.cat];
       const clase = k === 'gasto' ? (row.imp ? 'imprevisto' : 'corriente') : k === 'ingreso' ? 'ingreso' : 'traspaso';
-      add.push({ id: uid(), asiento: uid(), fecha: row.fecha, concepto: row.concepto.slice(0, 120), debe, haber, importe: round2(Math.abs(row.importe)), clase, origen: row.origen, notas: '', creado: todayISO(), borrado: '', confirmado: '', conciliado: row.hash });
+      add.push({ id: uid(), asiento: uid(), fecha: row.fecha, concepto: row.concepto.slice(0, 120), debe, haber, importe: round2(Math.abs(row.importe)), clase, origen: row.origen, notas: '', creado: todayISO(), borrado: '', confirmado: '', conciliado: `${banco}:${row.hash}` });
     }
   }
   const enlazados = new Set(rows.filter((r) => r.dec?.tipo === 'match').map((r) => String(r.dec.id)));
@@ -602,7 +609,7 @@ function pasoClasificar(box, esc) {
     <div class="seg mini" style="margin:10px 0"><button data-vista="uno" class="${s.vista !== 'lista' ? 'on' : ''}">Uno a uno</button><button data-vista="lista" class="${s.vista === 'lista' ? 'on' : ''}">Ver todos</button></div>`;
   let body = '';
   if (s.vista === 'lista') {
-    body = `<div class="card ix-list">${rows.map((r) => `<div class="ix-row ${r.dec || r.estado === 'cuadra' ? '' : 'off'}"><div class="ix-main"><div class="ix-top"><span class="ix-date">${esc(C.shortDate(r.fecha))}</span><span class="ix-con">${esc(r.concepto)}</span><span class="ix-amt ${r.importe < 0 ? 'neg' : 'pos'}">${eur(r.importe)}</span></div>
+    body = `<div class="card ix-list">${rows.map((r) => `<div class="ix-row ${r.dec || r.estado === 'cuadra' ? '' : 'off'}"><div class="ix-main"><div class="ix-top"><span class="ix-date">${esc(C.shortDate(r.fecha))}</span>${['revisar', 'nuevo', 'cuadra'].includes(r.estado) && r.dec?.tipo !== 'match' && r.dec?.tipo !== 'ignorar' ? `<input class="ix-con-in" data-con="${r.i}" value="${esc(r.concepto)}" aria-label="Concepto">${r.corto && r.corto !== r.concepto ? `<button class="iconbtn sm" data-corto="${r.i}" title="Acortar: «${esc(r.corto)}»">✂︎</button>` : ''}` : `<span class="ix-con">${esc(r.concepto)}</span>`}<span class="ix-amt ${r.importe < 0 ? 'neg' : 'pos'}">${eur(r.importe)}</span></div>
       <div class="ix-bot"><span class="chip ${ESTADO[r.estado]?.[1] || ''}">${ESTADO[r.estado]?.[0] || r.estado}</span><span class="small muted">${esc(decTxt(r))}</span>${['revisar', 'nuevo', 'cuadra'].includes(r.estado) ? `<button class="btn sm" data-foco="${r.i}">${r.dec ? 'Cambiar' : 'Decidir'}</button>` : ''}</div></div></div>`).join('')}</div>`;
   } else if (foco) {
     const k = pend.indexOf(foco);
@@ -611,6 +618,8 @@ function pasoClasificar(box, esc) {
     body = `<div class="card cz-card">
       <div class="small muted">${k >= 0 ? `Por decidir: ${k + 1} de ${pend.length}` : `Ya decidido: ${esc(decTxt(foco))}`}</div>
       <div class="cz-mov"><div><div class="small muted">En el banco · ${esc(C.shortDate(foco.fecha))}</div><strong>${esc(foco.concepto)}</strong></div><span class="ix-amt ${foco.importe < 0 ? 'neg' : 'pos'}">${eur(foco.importe)}</span></div>
+      <div class="field" style="margin:10px 0 0"><label class="lbl" for="czcon">Concepto si lo añades como nuevo</label>
+        <div class="row" style="gap:6px"><input id="czcon" class="grow" value="${esc(foco.concepto)}">${foco.corto && foco.corto !== foco.orig ? `<button class="btn sm" data-cz-corto title="«${esc(foco.corto)}»">✂︎ Acortar</button>` : ''}${foco.concepto !== foco.orig ? '<button class="btn sm" data-cz-orig>↺ Original</button>' : ''}</div></div>
       ${cands.length ? `<h4>¿Es alguno de estos que ya apuntaste en ${esc(bn)}?</h4>${cands.map((c) => `<div class="cz-cand"><div class="grow"><div class="t">${esc(c.r.concepto)}</div><div class="s">${esc(C.shortDate(c.r.fecha))} · ${esc(contrap(c.r))} · ${eur(signoEn(c.r, banco))}</div><div class="cz-chips">${amtCh(c)}</div></div><button class="btn sm primary" data-es="${esc(c.r.id)}">Es este</button></div>`).join('')}
         <label class="check small" style="margin:6px 0 2px"><input type="checkbox" id="czaj" ${s.ajustar !== false ? 'checked' : ''}> Al enlazarlo, dejarlo con el importe y la fecha del banco</label>`
         : `<p class="small muted">No hay nada parecido apuntado en ${esc(bn)} en esas fechas.</p>`}
@@ -635,6 +644,11 @@ function pasoClasificar(box, esc) {
   C.$$('[data-vista]', box).forEach((b) => { b.onclick = () => { s.vista = b.dataset.vista; s.foco = undefined; redo(); }; });
   C.$$('[data-foco]', box).forEach((b) => { b.onclick = () => { s.foco = Number(b.dataset.foco); s.vista = 'uno'; redo(); scrollTo(0, 0); }; });
   C.$('#czaj')?.addEventListener('change', (e) => { s.ajustar = e.target.checked; });
+  C.$('#czcon')?.addEventListener('input', (e) => { foco.concepto = e.target.value; });
+  C.$('[data-cz-corto]', box)?.addEventListener('click', () => { foco.concepto = foco.corto; s.foco = foco.i; redo(); });
+  C.$('[data-cz-orig]', box)?.addEventListener('click', () => { foco.concepto = foco.orig; s.foco = foco.i; redo(); });
+  C.$$('[data-con]', box).forEach((x) => { x.oninput = () => { const r = rows.find((o) => o.i === Number(x.dataset.con)); if (r) r.concepto = x.value; }; });
+  C.$$('[data-corto]', box).forEach((b) => { b.onclick = () => { const r = rows.find((o) => o.i === Number(b.dataset.corto)); if (r) { r.concepto = r.corto; const inp = C.$(`[data-con="${r.i}"]`, box); if (inp) inp.value = r.corto; } }; });
   C.$$('[data-es]', box).forEach((b) => { b.onclick = () => { foco.dec = { tipo: 'match', id: b.dataset.es, ajustar: s.ajustar !== false }; next(); }; });
   C.$('[data-nuevo]', box)?.addEventListener('click', () => { foco.dec = { tipo: 'nuevo' }; next(); });
   C.$('[data-ign]', box)?.addEventListener('click', () => { foco.dec = { tipo: 'ignorar' }; next(); });
@@ -651,8 +665,8 @@ function pasoClasificar(box, esc) {
         filter: (c) => c.codigo !== banco && (out ? (C.isGasto(c) || C.isPayer(c)) : (C.isIngreso(c) || C.isPayer(c) || C.isGasto(c))),
         onPick: (code) => {
           r.cat = code; r.src = ''; s.foco = r.i;
-          const k2 = claveConcepto(r.concepto); let extra = 0;
-          if (k2) for (const o of rows) if (o !== r && !o.dec && o.estado === 'nuevo' && Math.sign(o.importe) === Math.sign(r.importe) && claveConcepto(o.concepto) === k2) { o.cat = code; o.src = 'historial'; extra++; }
+          const k2 = claveConcepto(r.corto || r.concepto); let extra = 0;
+          if (k2) for (const o of rows) if (o !== r && !o.dec && o.estado === 'nuevo' && Math.sign(o.importe) === Math.sign(r.importe) && claveConcepto(o.corto || o.concepto) === k2) { o.cat = code; o.src = 'historial'; extra++; }
           redo(); if (extra) C.toast(`Propuesto también para ${extra} parecido${extra > 1 ? 's' : ''}`);
         },
       });

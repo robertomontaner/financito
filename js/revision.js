@@ -76,7 +76,7 @@ export function revisar(L, hoy = todayISO()) {
   const porOrigen = new Map(); const porConc = new Map();
   for (const r of rows) {
     if (esAuto(r)) { if (!porOrigen.has(r.origen)) porOrigen.set(r.origen, []); porOrigen.get(r.origen).push(r); }
-    if (r.conciliado) { if (!porConc.has(r.conciliado)) porConc.set(r.conciliado, []); porConc.get(r.conciliado).push(r); }
+    for (const t of String(r.conciliado || '').split(/\s+/).filter(Boolean)) { if (!porConc.has(t)) porConc.set(t, []); porConc.get(t).push(r); }
   }
   for (const [o, l] of porOrigen) if (l.length > 1) add({ tipo: 'autodoble', nivel: 'error', clave: o, ids: l.map((r) => r.id), borrables: true, titulo: `Automático repetido: «${l[0].concepto || recNombre(o)}»`, texto: `El mismo automático del mes ${o.split(':').pop()} está ${l.length} veces. Suele pasar si dos dispositivos lo generan a la vez. Borra los que sobren.` });
   for (const [h, l] of porConc) if (l.length > 1) add({ tipo: 'concdoble', nivel: 'error', clave: h, ids: l.map((r) => r.id), borrables: true, titulo: 'Dos movimientos enlazados con la misma línea del banco', texto: 'Al conciliar un extracto, dos movimientos quedaron unidos al mismo cargo del banco. Uno de los dos sobra (o es de otra cuenta).' });

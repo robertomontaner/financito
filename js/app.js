@@ -2256,15 +2256,15 @@ function viewAjustes() {
   }
 
   if (S.ajTab === 'auto') {
-    body = `<h2>Automatizaciones mensuales</h2>
-    <div class="card"><ul class="list">${rec.map((r) => `<li class="tap" data-rec="${esc(r.id)}"><span class="pk-ic">${emojiFor(L.byCode[String(r.debe)])}</span><div class="grow"><div class="t">${esc(r.nombre)}</div><div class="s">Día ${esc(r.dia)} de cada mes · ${esc(L.nombre(String(r.haber)))} → ${esc(L.nombre(String(r.debe)))}</div></div><div class="amount">${eur(num(r.importe))}</div><span class="chip">${truthy(r.activo) ? 'activa' : 'pausada'}</span></li>`).join('') || '<li class="muted">Ninguna</li>'}</ul>
-      <button class="btn block" id="addrec" style="margin-top:8px">Añadir automatización</button>
-      <p class="small muted" style="margin-bottom:0">Cada mes, al abrir la app, se apuntan solas las que toquen y quedan en la campanita hasta que las confirmes. Si borras una generada, no se vuelve a crear.</p></div>
-    <h2>Recordatorios</h2>
+    body = `<h2>Recordatorios</h2>
     <div class="card"><ul class="list">${S.libro.recordatorios().map((r) => `<li class="tap" data-recd="${esc(r.id)}"><span class="pk-ic">⏰</span><div class="grow"><div class="t">${esc(r.texto)}</div><div class="s">${esc(shortDate(r.fecha))} · ${esc(REPETIR[r.repetir || ''] || r.repetir)}${r.fecha <= todayISO() ? ' · <span class="neg">toca ya</span>' : ''}</div></div><a class="iconbtn" href="${esc(calendarUrl(r))}" target="_blank" rel="noopener" title="Añadir a Google Calendar" data-stop>📅</a></li>`).join('') || '<li class="muted">Ninguno. Ej.: «pasar el extracto de Revolut» cada mes, o «pagar el IVA del piso» en marzo.</li>'}</ul>
       <button class="btn block" id="addrecd" style="margin-top:8px">Añadir recordatorio</button>
       <div id="notifbox" style="margin-top:10px"></div>
-      <p class="small muted" style="margin-bottom:0">Salen en la campanita el día que toca. Financito no tiene servidor, así que el aviso del sistema solo llega al abrir la app; para que te suene el móvil aunque no la abras, usa 📅 y quedará en tu Google Calendar.</p></div>`;
+      <p class="small muted" style="margin-bottom:0">Salen en la campanita el día que toca. Financito no tiene servidor, así que el aviso del sistema solo llega al abrir la app; para que te suene el móvil aunque no la abras, usa 📅 y quedará en tu Google Calendar.</p></div>
+    <h2>Automatizaciones mensuales</h2>
+    <div class="card"><ul class="list">${rec.map((r) => `<li class="tap" data-rec="${esc(r.id)}"><span class="pk-ic">${emojiFor(L.byCode[String(r.debe)])}</span><div class="grow"><div class="t">${esc(r.nombre)}</div><div class="s">Día ${esc(r.dia)} de cada mes · ${esc(L.nombre(String(r.haber)))} → ${esc(L.nombre(String(r.debe)))}</div></div><div class="amount">${eur(num(r.importe))}</div><span class="chip">${truthy(r.activo) ? 'activa' : 'pausada'}</span></li>`).join('') || '<li class="muted">Ninguna</li>'}</ul>
+      <button class="btn block" id="addrec" style="margin-top:8px">Añadir automatización</button>
+      <p class="small muted" style="margin-bottom:0">Cada mes, al abrir la app, se apuntan solas las que toquen y quedan en la campanita hasta que las confirmes. Si borras una generada, no se vuelve a crear.</p></div>`;
   }
 
   if (S.ajTab === 'categorias') {
