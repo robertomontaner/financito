@@ -346,8 +346,60 @@ function cierrePendiente() {
   const ultimo = (L.db.Saldos || []).map((x) => normDate(x.fecha)).sort().pop() || '';
   return ultimo >= fin ? null : { fin, mes: MESES_LARGOS_[Number(fin.slice(5, 7)) - 1] };
 }
-const avisos = () => S.libro.porConfirmar().length + (cierrePendiente() ? 1 : 0);
-function refreshBell() { const b = $('#bell'); if (!b || !S.libro) return; const n = avisos(); b.querySelector('.badge')?.remove(); if (n) b.insertAdjacentHTML('beforeend', `<span class="badge">${n}</span>`); }
+// ---------- recordatorios ----------
+const REPETIR = { '': 'una vez', semanal: 'cada semana', mensual: 'cada mes', anual: 'cada año' };
+function siguienteFecha(f, rep) {
+  const hoy = todayISO(); let d = f;
+  const paso = (x) => (rep === 'semanal' ? addDays(x, 7) : rep === 'anual' ? `${Number(x.slice(0, 4)) + 1}${x.slice(4)}` : (() => { const m = addMonths(ym(x), 1); const dd = Math.min(Number(f.slice(8, 10)), Number(endOfMonth(m).slice(8, 10))); return `${m}-${String(dd).padStart(2, '0')}`; })());
+  do d = paso(d); while (d <= hoy);
+  return d;
+}
+// enlace a Google Calendar con el aviso (así suena en el móvil aunque Financito esté cerrado)
+function calendarUrl(r) {
+  const d = normDate(r.fecha).replace(/-/g, ''); const next = addDays(normDate(r.fecha), 1).replace(/-/g, '');
+  const rr = { semanal: 'WEEKLY', mensual: 'MONTHLY', anual: 'YEARLY' }[r.repetir];
+  const q = new URLSearchParams({ action: 'TEMPLATE', text: `💶 ${r.texto}`, dates: `${d}/${next}`, details: `${r.notas ? `${r.notas}\n\n` : ''}Recordatorio de Financito: ${location.origin}${location.pathname}` });
+  if (rr) q.set('recur', `RRULE:FREQ=${rr}`);
+  return `https://calendar.google.com/calendar/render?${q}`;
+}
+function editRecordatorio(id) {
+  const r = id ? (S.libro.db.Recordatorios || []).find((x) => String(x.id) === String(id)) : null;
+  formModal({
+    title: r ? 'Recordatorio' : 'Nuevo recordatorio',
+    fields: [
+      { key: 'texto', label: '¿Qué te recuerdo?', required: true, placeholder: 'Ej.: Pasar el extracto de Revolut' },
+      { key: 'fecha', label: 'Cuándo', type: 'date', required: true },
+      { key: 'repetir', label: 'Repetir', type: 'select', options: Object.entries(REPETIR) },
+      { key: 'notas', label: 'Nota (opcional)', type: 'textarea' },
+    ],
+    values: r ? { ...r, fecha: normDate(r.fecha) } : { fecha: todayISO(), repetir: '' },
+    extra: r ? `<a class="btn block" href="${esc(calendarUrl(r))}" target="_blank" rel="noopener" style="margin-bottom:10px">📅 Añadir a Google Calendar (para que te avise el móvil)</a>` : '',
+    onSave: async (d) => {
+      if (r) await S.store.update('Recordatorios', [{ ...r, ...d, hecho: '' }]);
+      else await S.store.add('Recordatorios', [{ id: uid(), ...d, hecho: '', borrado: '' }]);
+      await reload();
+    },
+    onDelete: r ? async () => { await S.store.update('Recordatorios', [{ ...r, borrado: 1 }]); await reload(); } : null,
+  });
+}
+// avisos del sistema: al abrir o volver a la app, una notificación por recordatorio vencido y día
+async function notificarRecordatorios() {
+  try {
+    if (!S.libro || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    const hoy = todayISO(); const reg = await navigator.serviceWorker?.getRegistration();
+    for (const r of S.libro.recordatoriosPendientes()) {
+      const k = `notif:${r.id}:${hoy}`; let ya = false; try { ya = !!localStorage.getItem(k); } catch { /* sin almacenamiento */ }
+      if (ya) continue;
+      const opts = { body: r.notas || `Pendiente desde el ${shortDate(r.fecha)}`, tag: `rec-${r.id}`, icon: 'icons/icon-192.png' };
+      if (reg?.showNotification) await reg.showNotification(`⏰ ${r.texto}`, opts); else new Notification(`⏰ ${r.texto}`, opts);
+      try { localStorage.setItem(k, '1'); } catch { /* sin almacenamiento */ }
+    }
+  } catch { /* las notificaciones son un extra */ }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') notificarRecordatorios(); });
+
+const avisos = () => S.libro.porConfirmar().length + (cierrePendiente() ? 1 : 0) + S.libro.recordatoriosPendientes().length;
+function refreshBell() { const b = $('#bell'); if (!b || !S.libro) return; notificarRecordatorios(); const n = avisos(); b.querySelector('.badge')?.remove(); if (n) b.insertAdjacentHTML('beforeend', `<span class="badge">${n}</span>`); }
 function abrirConfirmar() {
   const L = S.libro; const list = L.porConfirmar(); const cierre = cierrePendiente();
   const li = (r) => `<li data-c="${esc(r.id)}"><span class="pk-ic">${emojiFor(L.byCode[L.tipo(r.debe) === 'gasto' ? r.debe : L.tipo(r.haber) === 'ingreso' ? r.haber : r.debe])}</span>
@@ -355,7 +407,10 @@ function abrirConfirmar() {
     <div class="amount ${amountCls(r, L)}">${eur(r.importe)}</div>
     <div class="cf-btns"><button class="btn sm primary" data-ok="${esc(r.id)}" title="Sí, pasó así">✓</button><button class="btn sm" data-ed="${esc(r.id)}" title="Cambiar importe o fecha">✎</button><button class="btn sm" data-no="${esc(r.id)}" title="No pasó">✕</button></div></li>`;
   const cierreHtml = cierre ? `<div class="banner" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span>🏦 <strong>Cierre de saldos de ${esc(cierre.mes)}</strong><br><span class="small">Pon lo que dice cada banco a fin de mes y se corrige lo que se te olvidó apuntar.</span></span><button class="btn sm primary" id="gocierre2">Hacer</button></div>` : '';
-  openModal(`<h2>Por confirmar</h2>${cierreHtml}
+  const recs = L.recordatoriosPendientes();
+  const recHtml = recs.length ? `<h3 style="margin:4px 0 6px">⏰ Recordatorios</h3><ul class="list cf-list">${recs.map((r) => `<li><span class="pk-ic">⏰</span><div class="grow"><div class="t">${esc(r.texto)}</div><div class="s">${esc(shortDate(r.fecha))}${r.repetir ? ` · ${esc(REPETIR[r.repetir] || r.repetir)}` : ''}${r.notas ? ` · ${esc(r.notas)}` : ''}</div></div>
+    <div class="cf-btns"><button class="btn sm primary" data-rok="${esc(r.id)}" title="Hecho">✓</button><button class="btn sm" data-rpos="${esc(r.id)}" title="Recordármelo mañana">+1 día</button></div></li>`).join('')}</ul>` : '';
+  openModal(`${recHtml}<h2>Por confirmar</h2>${cierreHtml}
     <p class="small muted" style="margin-top:-4px">Lo que Financito apuntó solo (nóminas, recibos, cuotas). Confírmalo cuando lo veas en el banco: ✓ si fue así, ✎ si cambió el importe o el día, ✕ si no pasó. Mientras tanto se queda aquí.</p>
     ${list.length ? `<ul class="list cf-list">${list.map(li).join('')}</ul>` : `<div class="empty">${cierre ? 'Nada automático por confirmar.' : 'Todo confirmado 🎉'}</div>`}
     <div class="actions"><button class="btn" data-cancel>Cerrar</button>${list.length ? `<button class="btn primary" id="cfall">Confirmar todo (${list.length})</button>` : ''}</div>`, (m) => {
@@ -369,6 +424,10 @@ function abrirConfirmar() {
         values: { importe: r.importe, fecha: r.fecha }, saveLabel: 'Guardar y confirmar',
         onSave: async (d) => { await S.store.update('Diario', [{ ...r, ...d, importe: round2(num(d.importe)), confirmado: 1 }]); await reload(); } }); }; });
     $('#cfall', m)?.addEventListener('click', () => save(list.map((r) => ({ ...rowOf(r.id), confirmado: 1 }))));
+    const recRow = (id) => (L.db.Recordatorios || []).find((x) => String(x.id) === String(id));
+    const saveRec = async (row) => { try { await S.store.update('Recordatorios', [row]); await reload(); closeModal(); render(); if (avisos()) abrirConfirmar(); } catch (e) { fail(e); } };
+    $$('[data-rok]', m).forEach((b) => { b.onclick = () => { const r = recRow(b.dataset.rok); saveRec(r.repetir ? { ...r, fecha: siguienteFecha(normDate(r.fecha), r.repetir) } : { ...r, hecho: 1 }); }; });
+    $$('[data-rpos]', m).forEach((b) => { b.onclick = () => { const r = recRow(b.dataset.rpos); saveRec({ ...r, fecha: addDays(todayISO(), 1) }); }; });
     $('#gocierre2', m)?.addEventListener('click', () => { closeModal(); S.informe = 'cuadre'; S.cuadreFecha = cierre.fin; location.hash = '#/informes'; render(); });
   });
 }
@@ -622,7 +681,7 @@ function viewMes() {
     return;
   }
 
-  const ingHtml = P.ingresos.length ? `<ul class="list">${P.ingresos.map((i) => `<li class="${i.extra ? '' : 'tap'}" ${i.extra ? '' : i.auto ? `data-fijo="${esc(i.id)}"` : `data-ing="${esc(i.linea)}"`}><span class="pk-ic">${emojiFor(L.byCode[i.code])}</span><div class="grow"><div class="t">${esc(i.nombre)}${i.extra ? ' <span class="chip">fuera del plan</span>' : ''}${i.auto ? ` ${i.real > 0 ? '<span class="chip ok">✓ cobrado</span>' : i.override === 0 ? '' : '<span class="chip">pendiente</span>'}${i.override !== null && !i.gen ? `<span class="chip">${i.override ? 'importe especial' : 'saltado'}</span>` : ''}` : ''}</div><div class="s">${i.auto ? `día ${esc(i.dia)} · se apunta solo${i.real || i.override === 0 ? '' : ' · aún no ha llegado'}` : `${i.extra ? '' : `previsto ${eur(i.plan, 0)} · `}entrado ${eur(i.real)}`}</div>${i.plan ? `<div class="bar"><span style="width:${Math.min(100, (i.real / i.plan) * 100)}%"></span></div>` : ''}</div>${money(i.plan || i.real)}</li>`).join('')}</ul>` : '<div class="empty">Añade tus fuentes de ingreso previstas (nómina, cuenta propia…).</div>';
+  const ingHtml = P.ingresos.length ? `<ul class="list">${P.ingresos.map((i) => `<li class="${i.extra ? '' : 'tap'}" ${i.extra ? '' : i.auto ? `data-fijo="${esc(i.id)}"` : `data-ing="${esc(i.linea)}"`}><span class="pk-ic">${emojiFor(L.byCode[i.code])}</span><div class="grow"><div class="t">${esc(i.resto ? `Otros de ${i.nombre}` : i.nombre)}${i.extra ? ' <span class="chip">fuera del plan</span>' : ''}${i.auto ? ` ${i.real > 0 ? '<span class="chip ok">✓ cobrado</span>' : i.override === 0 ? '' : '<span class="chip">pendiente</span>'}${i.override !== null && !i.gen ? `<span class="chip">${i.override ? 'importe especial' : 'saltado'}</span>` : ''}` : ''}</div><div class="s">${i.auto ? `día ${esc(i.dia)} · se apunta solo${i.real || i.override === 0 ? '' : ' · aún no ha llegado'}` : `${i.extra ? '' : `previsto ${eur(i.plan, 0)} · `}entrado ${eur(i.real)}`}</div>${i.plan ? `<div class="bar"><span style="width:${Math.min(100, (i.real / i.plan) * 100)}%"></span></div>` : ''}</div>${money(i.plan || i.real)}</li>`).join('')}</ul>` : '<div class="empty">Añade tus fuentes de ingreso previstas (nómina, cuenta propia…).</div>';
   const linesHtml = ['sobre', 'fondo', 'ahorro'].map((g) => {
     const list = P.lines.filter((l) => l.grupo === g); if (!list.length) return '';
     return `<h3>${GRUPO_REP[g][0]}</h3><ul class="list">${list.map((l) => {
@@ -1931,55 +1990,96 @@ function cierreHtml(c, open) {
 function infCuadre() {
   const L = S.libro;
   if (!L.inicio) { $('#inf').innerHTML = `${needsApertura()}<p class="muted">Cuando metas los saldos iniciales podrás comprobar aquí, cuenta por cuenta, que lo que dice Financito coincide con lo que tienes de verdad en el banco.</p>`; $('#goap')?.addEventListener('click', () => setTimeout(apertura, 50)); return; }
-  const hoy = todayISO(); S.cuadreFecha ??= hoy; S.cuadreVals ??= {};
+  const hoy = todayISO(); S.cuadreFecha ??= hoy; S.cuadreVals ??= {}; S.cuadreTras ??= [];
   const fecha = S.cuadreFecha > hoy ? hoy : S.cuadreFecha;
-  const accs = L.cuentas.filter((c) => kindOf(c) === 'dinero' && (c.activa !== 0 || L.balanceToDate(c.codigo)));
+  const oculta = (c) => c.activa === 0 || c.activa === '0';
+  // las cuentas cerradas (ocultas) no salen, salvo que Financito aún les vea saldo: entonces salen para dejarlas a cero
+  const accs = L.cuentas.filter((c) => kindOf(c) === 'dinero' && (!oculta(c) || Math.abs(L.balanceToDate(c.codigo, fecha)) >= 0.01));
   const lastReal = (code) => (L.db.Saldos || []).filter((s2) => String(s2.cuenta) === code).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))[0];
+  // automáticos sin confirmar con fecha hasta el cierre: si aún no han pasado en el banco, descuadran
+  const sinConf = L.porConfirmar(fecha);
   const cierres = cierresHechos();
   $('#inf').innerHTML = `<div class="card" style="margin-bottom:12px"><strong>Cierre de saldos</strong>
-      <p class="small" style="margin:6px 0 10px">Escribe lo que dice cada banco. Solo se revisan las cuentas que rellenes: las que dejes en blanco no se tocan, así que puedes cerrar una o dos sueltas. Al guardar, cada diferencia se apunta como corrección.</p>
+      <p class="small" style="margin:6px 0 10px">Escribe lo que dice cada banco. Solo se revisan las cuentas que rellenes: las que dejes en blanco no se tocan. Si moviste dinero entre tus cuentas y no lo apuntaste (por ejemplo, de efectivo a invertido en Trade Republic), añádelo abajo como traspaso antes de guardar: así no sale como descuadre.</p>
       <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap"><div class="field grow" style="margin:0"><label class="lbl" for="cfecha">Saldos a fecha de</label><input type="date" id="cfecha" value="${esc(fecha)}" max="${esc(hoy)}"></div>${fecha !== hoy ? '<button class="btn sm" id="fhoy" style="margin-bottom:4px">Volver a hoy</button>' : ''}</div>
       <p class="small muted" style="margin:6px 0 0">${fecha === hoy ? 'Hoy: se compara con todo lo apuntado hasta ahora.' : `Se compara con lo apuntado hasta el ${esc(shortDate(fecha))} incluido, y la corrección se apunta con esa fecha.`}</p></div>
-    <div class="card"><ul class="list">${accs.map((c) => { const lib = L.balanceToDate(c.codigo, fecha); const lr = lastReal(c.codigo); return `<li style="flex-wrap:wrap"><span class="pk-ic">${emojiFor(c)}</span><div class="grow"><div class="t">${esc(c.nombre)}</div>${c.notas ? `<div class="cta-nota">📝 ${esc(c.notas)}</div>` : ''}<div class="s">Según Financito: <strong>${eur(lib)}</strong>${lr ? ` · último cierre el ${esc(shortDate(normDate(lr.fecha)))}` : ''}</div></div>
+    ${sinConf.length ? `<div class="banner warn" style="margin-bottom:12px"><strong>${sinConf.length} automático${sinConf.length > 1 ? 's' : ''} sin confirmar</strong> cuenta${sinConf.length > 1 ? 'n' : ''} ya en estos saldos: ${sinConf.slice(0, 4).map((r) => `${esc(r.concepto)} ${eur(r.importe, 0)} (${esc(shortDate(r.fecha))})`).join(', ')}${sinConf.length > 4 ? '…' : ''}. Si alguno aún no ha pasado en el banco, confírmalo con su fecha real (o descártalo) desde la campanita antes de cerrar, o te saldrá como descuadre. <button class="btn sm" id="vconf" style="margin-left:4px">Revisar</button></div>` : ''}
+    <div class="card"><ul class="list">${accs.map((c) => { const lr = lastReal(c.codigo); return `<li style="flex-wrap:wrap"><span class="pk-ic">${emojiFor(c)}</span><div class="grow"><div class="t">${esc(c.nombre)}${oculta(c) ? ' <span class="chip">cerrada</span>' : ''}</div>${c.notas ? `<div class="cta-nota">📝 ${esc(c.notas)}</div>` : ''}<div class="s">Según Financito: <strong data-lib="${esc(c.codigo)}"></strong>${lr ? ` · último cierre el ${esc(shortDate(normDate(lr.fecha)))}` : ''}${/%/.test(c.nombre) ? ' · pon solo tu parte' : ''}</div></div>
       <input type="text" inputmode="decimal" data-real="${esc(c.codigo)}" value="${esc(S.cuadreVals[c.codigo] || '')}" placeholder="En tu banco" aria-label="Saldo en tu banco de ${esc(c.nombre)}" style="width:120px;min-height:38px;padding:7px 10px;text-align:right">
       <div data-diff="${esc(c.codigo)}" class="small" style="width:100%"></div></li>`; }).join('')}</ul></div>
+    <div class="card" style="margin-top:12px"><div class="row between"><strong>Traspasos que no apuntaste</strong><button class="btn sm" id="addtr">+ Añadir</button></div>
+      <div id="trsug"></div><ul class="list" id="trlist"></ul>
+      <p class="small muted" style="margin:6px 0 0">Se apuntan como traspasos con la fecha del cierre, antes de calcular las diferencias.</p></div>
     <button class="btn primary block" id="fixall" style="margin-top:12px" disabled>Guardar cierre</button>
     <p class="small muted">Los descuadres de bancos van a «Descuadres» (659, si falta dinero) o «Descuadres a favor» (759, si sobra) y salen en la PyG. En inversiones la diferencia es revalorización (663 pérdida, 763 ganancia). Si luego encuentras el movimiento que faltaba, apúntalo y borra la corrección.</p>
     <h3 style="margin-top:18px">Cierres hechos</h3>
     ${cierres.length ? `<div class="card cierres">${cierres.slice(0, 12).map((c, i) => cierreHtml(c, i === 0)).join('')}</div>` : '<p class="small muted">Todavía no has hecho ninguno.</p>'}`;
-  const state = {};
+
   $('#cfecha').onchange = (e) => { S.cuadreFecha = e.target.value || hoy; infCuadre(); };
   $('#fhoy')?.addEventListener('click', () => { S.cuadreFecha = hoy; infCuadre(); });
-  const refreshBtn = () => { const n = Object.values(state).filter((x) => Math.abs(x.d) >= 0.01).length; const ok = Object.values(state).length; const b = $('#fixall'); b.disabled = !ok; b.textContent = n ? `Guardar cierre y corregir ${n} diferencia${n > 1 ? 's' : ''}` : 'Guardar cierre'; };
-  $$('[data-real]').forEach((inp) => {
-    inp.oninput = () => {
-      const code = inp.dataset.real; const box = $(`[data-diff="${code}"]`); const inv = L.isInv(code); S.cuadreVals[code] = inp.value;
-      if (!inp.value.trim()) { box.innerHTML = ''; delete state[code]; refreshBtn(); return; }
-      const real = num(inp.value); const d = round2(real - L.balanceToDate(code, fecha)); state[code] = { real, d, inv };
+  $('#vconf')?.addEventListener('click', abrirConfirmar);
+  // saldo según Financito contando los traspasos que se van a añadir
+  const libDe = (code) => round2(L.balanceToDate(code, fecha) + S.cuadreTras.reduce((s2, t) => s2 + (t.to === code ? t.imp : 0) - (t.from === code ? t.imp : 0), 0));
+  const state = {};
+  const pintar = () => {
+    for (const k of Object.keys(state)) delete state[k];
+    for (const c of accs) {
+      const code = c.codigo; const box = $(`[data-diff="${code}"]`); const inv = L.isInv(code); const lib = libDe(code);
+      $(`[data-lib="${code}"]`).textContent = eur(lib);
+      const raw = S.cuadreVals[code] || '';
+      if (!raw.trim()) { box.innerHTML = ''; continue; }
+      const real = num(raw); const d = round2(real - lib); state[code] = { real, d, inv };
       const dest = destinoAjuste(inv, d);
       box.innerHTML = Math.abs(d) < 0.01 ? '<span class="pos">✓ Cuadra</span>'
         : `<span class="${inv ? '' : 'neg'}">${inv ? (d > 0 ? `Ha subido ${eur(d)}` : `Ha bajado ${eur(-d)}`) : (d < 0 ? `Faltan ${eur(-d)}: algún gasto sin apuntar` : `Sobran ${eur(d)}: algún ingreso sin apuntar`)}</span> <span class="muted">→ irá a ${esc(L.nombre(dest))} (${dest})</span> · <a href="#" data-ver="${esc(code)}">ver movimientos</a>`;
       $(`[data-ver="${code}"]`, box)?.addEventListener('click', (e) => { e.preventDefault(); S.diario = { ...S.diario, cuenta: code, mes: '', q: '' }; location.hash = '#/diario'; });
-      refreshBtn();
-    };
+    }
+    // traspasos añadidos
+    $('#trlist').innerHTML = S.cuadreTras.map((t, i) => `<li><span class="pk-ic">⇄</span><div class="grow"><div class="t">${esc(L.nombre(t.from))} → ${esc(L.nombre(t.to))}</div><div class="s">traspaso con fecha ${esc(shortDate(fecha))}</div></div><input type="text" inputmode="decimal" data-trimp="${i}" value="${esc(String(t.imp).replace('.', ','))}" aria-label="Importe del traspaso" style="width:96px;min-height:34px;padding:6px 8px;text-align:right"><button class="iconbtn" data-trdel="${i}" aria-label="Quitar">✕</button></li>`).join('');
+    $$('[data-trimp]').forEach((x) => { x.onchange = () => { const v = round2(Math.abs(num(x.value))); if (v) S.cuadreTras[Number(x.dataset.trimp)].imp = v; pintar(); }; });
+    $$('[data-trdel]').forEach((x) => { x.onclick = () => { S.cuadreTras.splice(Number(x.dataset.trdel), 1); pintar(); }; });
+    // sugerencia: si a una cuenta le falta dinero y otra (sobre todo de inversión) tiene de más, probablemente lo moviste tú
+    const negs = Object.entries(state).filter(([, x]) => x.d <= -1).sort((a, b) => a[1].d - b[1].d);
+    const poss = Object.entries(state).filter(([, x]) => x.d >= 1).sort((a, b) => Number(b[1].inv) - Number(a[1].inv) || b[1].d - a[1].d);
+    const sug = negs.length && poss.length ? { from: negs[0][0], to: poss[0][0], imp: round2(Math.min(-negs[0][1].d, poss[0][1].d)) } : null;
+    $('#trsug').innerHTML = sug ? `<div class="banner" style="margin:8px 0">¿Pasaste <strong>${eur(sug.imp)}</strong> de ${esc(L.nombre(sug.from))} a ${esc(L.nombre(sug.to))} sin apuntarlo? <button class="btn sm" id="trok" style="margin-left:4px">Sí, apuntarlo</button><div class="small muted" style="margin-top:4px">Puedes cambiar el importe después; ${state[sug.to].inv ? 'lo que no sea traspaso quedará como revalorización.' : 'lo que sobre seguirá como descuadre.'}</div></div>` : '';
+    $('#trok')?.addEventListener('click', () => { S.cuadreTras.push(sug); pintar(); });
+    const n = Object.values(state).filter((x) => Math.abs(x.d) >= 0.01).length; const b = $('#fixall');
+    b.disabled = !Object.keys(state).length && !S.cuadreTras.length;
+    b.textContent = [S.cuadreTras.length && `apuntar ${S.cuadreTras.length} traspaso${S.cuadreTras.length > 1 ? 's' : ''}`, n && `corregir ${n} diferencia${n > 1 ? 's' : ''}`].filter(Boolean).join(' y ').replace(/^/, 'Guardar cierre').replace(/^Guardar cierre(.)/, 'Guardar cierre y $1');
+  };
+  $$('[data-real]').forEach((inp) => { inp.oninput = () => { S.cuadreVals[inp.dataset.real] = inp.value; pintar(); }; });
+  $('#addtr').onclick = () => formModal({
+    title: 'Traspaso que no apuntaste',
+    fields: [
+      { key: 'from', label: 'Sale de', type: 'account', filter: (c) => kindOf(c) === 'dinero', required: true },
+      { key: 'to', label: 'Va a', type: 'account', filter: (c) => kindOf(c) === 'dinero', required: true },
+      { key: 'imp', label: 'Importe €', type: 'number', required: true },
+    ],
+    onSave: async (d) => { if (d.from === d.to) throw new Error('Elige dos cuentas distintas'); S.cuadreTras.push({ from: d.from, to: d.to, imp: round2(Math.abs(d.imp)) }); setTimeout(pintar, 0); },
   });
-  $$('[data-real]').forEach((inp) => { if (inp.value) inp.oninput(); });
+  pintar();
   $$('[data-mov]', $('#inf')).forEach((a2) => { a2.onclick = (e) => { e.preventDefault(); editEntry(a2.dataset.mov); }; });
   $('#fixall').onclick = async () => {
-    const entries = Object.entries(state); const fixes = entries.filter(([, x]) => Math.abs(x.d) >= 0.01);
-    if (fixes.length && !confirm(`Se apuntará${fixes.length > 1 ? 'n' : ''} ${fixes.length} correcci${fixes.length > 1 ? 'ones' : 'ón'} con fecha ${fecha === hoy ? 'de hoy' : shortDate(fecha)}:\n${fixes.map(([c, x]) => `· ${L.nombre(c)}: ${x.d > 0 ? '+' : ''}${eur(x.d)} → ${L.nombre(destinoAjuste(x.inv, x.d))}`).join('\n')}\n\n¿Seguir?`)) return;
+    const entries = Object.entries(state); const fixes = entries.filter(([, x]) => Math.abs(x.d) >= 0.01); const tras = S.cuadreTras;
+    const lineas = [...tras.map((t) => `· Traspaso ${L.nombre(t.from)} → ${L.nombre(t.to)}: ${eur(t.imp)}`), ...fixes.map(([c, x]) => `· ${L.nombre(c)}: ${x.d > 0 ? '+' : ''}${eur(x.d)} → ${L.nombre(destinoAjuste(x.inv, x.d))}`)];
+    if (lineas.length && !confirm(`Con fecha ${fecha === hoy ? 'de hoy' : shortDate(fecha)} se apuntará:\n${lineas.join('\n')}\n\n¿Seguir?`)) return;
     const btn = $('#fixall'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
     try {
       const asiento = uid();
-      const rows = fixes.map(([code, x]) => { const dest = destinoAjuste(x.inv, x.d); const [debe, haber] = x.d > 0 ? [code, dest] : [dest, code]; return newEntry({ asiento, fecha, concepto: x.inv ? `Revalorización ${L.nombre(code)}` : `Corrección de saldo ${L.nombre(code)}`, debe, haber, importe: Math.abs(x.d), clase: 'ajuste', origen: 'cuadre' }); });
+      const rows = [
+        ...tras.map((t) => newEntry({ asiento: uid(), fecha, concepto: `Traspaso ${L.nombre(t.from)} → ${L.nombre(t.to)} (apuntado en el cierre)`, debe: t.to, haber: t.from, importe: t.imp, clase: 'traspaso', origen: 'manual' })),
+        ...fixes.map(([code, x]) => { const dest = destinoAjuste(x.inv, x.d); const [debe, haber] = x.d > 0 ? [code, dest] : [dest, code]; return newEntry({ asiento, fecha, concepto: x.inv ? `Revalorización ${L.nombre(code)}` : `Corrección de saldo ${L.nombre(code)}`, debe, haber, importe: Math.abs(x.d), clase: 'ajuste', origen: 'cuadre' }); }),
+      ];
       if (rows.length) await S.store.add('Diario', rows);
-      await S.store.add('Saldos', entries.map(([code, x]) => ({ id: uid(), fecha, cuenta: code, saldo: x.real, notas: Math.abs(x.d) >= 0.01 ? 'corregido' : 'cuadra' })));
-      S.cuadreVals = {}; S.cuadreFecha = hoy;
-      await reload(); toast(rows.length ? `Cierre guardado · ${rows.length} corrección${rows.length > 1 ? 'es' : ''}` : 'Cierre guardado: todo cuadra'); infCuadre();
+      if (entries.length) await S.store.add('Saldos', entries.map(([code, x]) => ({ id: uid(), fecha, cuenta: code, saldo: x.real, notas: Math.abs(x.d) >= 0.01 ? 'corregido' : 'cuadra' })));
+      S.cuadreVals = {}; S.cuadreFecha = hoy; S.cuadreTras = [];
+      await reload(); toast(fixes.length ? `Cierre guardado · ${fixes.length} correcci${fixes.length > 1 ? 'ones' : 'ón'}` : 'Cierre guardado: todo cuadra'); infCuadre();
       $('.cierres')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e) { fail(e); infCuadre(); }
   };
 }
+
 async function ajustar(code, real, d) {
   const L = S.libro; const inv = L.byCode[code]?.grupo === 'Inversiones';
   const [debe, haber] = inv ? (d > 0 ? [code, '763'] : ['663', code]) : (d > 0 ? [code, '759'] : ['659', code]);
@@ -2012,6 +2112,12 @@ function viewAjustes() {
       <button class="btn sm" data-new="gasto" style="margin-top:8px">+ Categoría de gasto</button>
       <h3>De ingreso</h3><ul class="list">${listOf(['ingreso']).map((c) => accLi(c)).join('')}</ul>
       <button class="btn sm" data-new="ingreso" style="margin-top:8px">+ Tipo de ingreso</button></div>
+
+    <h2>Recordatorios</h2>
+    <div class="card"><ul class="list">${S.libro.recordatorios().map((r) => `<li class="tap" data-recd="${esc(r.id)}"><span class="pk-ic">⏰</span><div class="grow"><div class="t">${esc(r.texto)}</div><div class="s">${esc(shortDate(r.fecha))} · ${esc(REPETIR[r.repetir || ''] || r.repetir)}${r.fecha <= todayISO() ? ' · <span class="neg">toca ya</span>' : ''}</div></div><a class="iconbtn" href="${esc(calendarUrl(r))}" target="_blank" rel="noopener" title="Añadir a Google Calendar" data-stop>📅</a></li>`).join('') || '<li class="muted">Ninguno. Ej.: «pasar el extracto de Revolut» cada mes, o «pagar el IVA del piso» en marzo.</li>'}</ul>
+      <button class="btn block" id="addrecd" style="margin-top:8px">Añadir recordatorio</button>
+      <div id="notifbox" style="margin-top:10px"></div>
+      <p class="small muted" style="margin-bottom:0">Salen en la campanita el día que toca. Financito no tiene servidor, así que el aviso del sistema solo llega al abrir la app; para que te suene el móvil aunque no la abras, usa 📅 y quedará en tu Google Calendar con su alarma.</p></div>
 
     <h2>Automatizaciones mensuales</h2>
     <div class="card"><ul class="list">${rec.map((r) => `<li class="tap" data-rec="${esc(r.id)}"><span class="pk-ic">${emojiFor(L.byCode[String(r.debe)])}</span><div class="grow"><div class="t">${esc(r.nombre)}</div><div class="s">Día ${esc(r.dia)} de cada mes · ${esc(L.nombre(String(r.haber)))} → ${esc(L.nombre(String(r.debe)))}</div></div><div class="amount">${eur(num(r.importe))}</div><span class="chip">${truthy(r.activo) ? 'activa' : 'pausada'}</span></li>`).join('') || '<li class="muted">Ninguna</li>'}</ul>
@@ -2050,6 +2156,13 @@ function viewAjustes() {
 
   $$('[data-rec]').forEach((li) => { li.onclick = () => editRecurrente(li.dataset.rec); });
   $('#addrec').onclick = () => editRecurrente(null);
+  $('#addrecd').onclick = () => editRecordatorio(null);
+  $$('[data-recd]').forEach((li) => { li.onclick = (e) => { if (e.target.closest('[data-stop]')) return; editRecordatorio(li.dataset.recd); }; });
+  const nb = $('#notifbox');
+  if (typeof Notification === 'undefined') nb.innerHTML = '<p class="small muted" style="margin:0">Este navegador no permite avisos del sistema.</p>';
+  else if (Notification.permission === 'granted') nb.innerHTML = '<p class="small" style="margin:0">🔔 Avisos del sistema activados en este dispositivo.</p>';
+  else if (Notification.permission === 'denied') nb.innerHTML = '<p class="small muted" style="margin:0">Los avisos del sistema están bloqueados en este navegador (se cambia en sus ajustes).</p>';
+  else { nb.innerHTML = '<button class="btn sm" id="notifon">🔔 Activar avisos del sistema</button>'; $('#notifon').onclick = async () => { await Notification.requestPermission(); notificarRecordatorios(); render(); }; }
   $$('[data-act]').forEach((li) => { li.onclick = () => editActivo(li.dataset.act); });
   $('#addact').onclick = () => editActivo(null);
   $('#bankmove').onclick = cambioBanco;

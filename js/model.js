@@ -11,6 +11,7 @@ export const TABLES = {
   Reparto: ['id', 'orden', 'hacia', 'importe', 'activo', 'borrado'],
   RepartoMes: ['id', 'mes', 'linea', 'hacia', 'importe', 'borrado'],
   Inversiones: ['id', 'nombre', 'tipo', 'cuenta', 'fecha_inicio', 'importe_inicial', 'valor_actual', 'fecha_valor', 'fecha_fin', 'importe_final', 'notas', 'borrado'],
+  Recordatorios: ['id', 'texto', 'fecha', 'repetir', 'notas', 'hecho', 'borrado'],
   Config: ['clave', 'valor'],
 };
 
@@ -247,22 +248,30 @@ export class Libro {
       const done = this.repRow(m, linea);
       const grupo = code === this.fondo ? 'fondo' : (c?.grupo === 'Inversiones' ? 'ahorro' : 'sobre');
       let gastado = 0;
-      if (grupo === 'sobre') for (const r of this.activeRows) if (ym(r.fecha) === m && r.haber === code && this.tipo(r.debe) === 'gasto' && r.clase !== 'imprevisto') gastado += r.importe;
+      if (grupo === 'sobre') for (const r of this.activeRows) if (ym(r.fecha) === m && r.haber === code && this.tipo(r.debe) === 'gasto' && !['imprevisto', 'ajuste'].includes(r.clase)) gastado += r.importe;
       lines.push({ ...x, linea, code, nombre: this.nombre(code), grupo, plan, real: done ? done.importe : 0, done, gastado: round2(gastado), row: x });
     }
-    // ingresos automáticos (recurrentes) de este mes: salen previstos aunque todavía no hayan llegado
-    const enPlan = new Set(ingresos.map((i) => i.code));
-    const autoReal = {};
+    // ingresos automáticos (recurrentes) de este mes: cuentan como previstos (devengados) aunque aún no hayan llegado.
+    // Si el plan ya tiene una línea de esa misma fuente, la línea es la estimación total de la fuente: los automáticos
+    // salen aparte y la línea solo conserva lo que sobre (otros cobros de esa fuente), para no contar dos veces.
+    const autoReal = {}; const autoPlan = {};
     for (const r of this.db.Recurrentes || []) {
       const code = String(r.haber);
       if (!r.nombre || String(r.nombre).endsWith('(borrada)') || this.tipo(code) !== 'ingreso' || !truthy(r.activo)) continue;
-      if (String(r.desde).slice(0, 7) > m || (r.hasta && String(r.hasta).slice(0, 7) < m) || enPlan.has(code)) continue;
+      if (String(r.desde).slice(0, 7) > m || (r.hasta && String(r.hasta).slice(0, 7) < m)) continue;
       const gen = this.activeRows.filter((x) => x.origen === `rec:${r.id}:${m}`);
       const real = round2(gen.reduce((s, x) => s + x.importe, 0)); const ov = this.recOverride(r.id, m);
-      autoReal[code] = round2((autoReal[code] || 0) + real);
-      ingresos.push({ id: r.id, auto: true, code, nombre: r.nombre, plan: gen.length ? real : (ov === null ? num(r.importe) : ov), real, override: ov, gen: gen[0], rec: r, activo: true, dia: r.dia });
+      const plan = gen.length ? real : (ov === null ? num(r.importe) : ov);
+      autoReal[code] = round2((autoReal[code] || 0) + real); autoPlan[code] = round2((autoPlan[code] || 0) + plan);
+      ingresos.push({ id: r.id, auto: true, code, nombre: r.nombre, plan, real, override: ov, gen: gen[0], rec: r, activo: true, dia: r.dia });
     }
+    for (const i of ingresos) {
+      if (i.auto || !(i.code in autoPlan)) continue;
+      i.planLinea = i.plan; i.plan = round2(Math.max(0, i.plan - autoPlan[i.code])); i.real = round2(Math.max(0, i.real - autoReal[i.code])); i.resto = true;
+    }
+    for (let k = ingresos.length - 1; k >= 0; k--) if (ingresos[k].resto && !ingresos[k].plan && !ingresos[k].real) ingresos.splice(k, 1);
     // fuentes de ingreso que han entrado sin estar en el plan (descontando lo que ya cuentan los automáticos)
+    const enPlan = new Set(ingresos.filter((i) => !i.auto).map((i) => i.code));
     for (const c of this.allCodes()) {
       if (this.tipo(c) !== 'ingreso' || enPlan.has(c)) continue;
       const v = round2(this.monthNet(c, m) - (autoReal[c] || 0)); if (Math.abs(v) > 0.004) ingresos.push({ code: c, nombre: this.nombre(c), plan: 0, real: v, extra: true });
@@ -461,7 +470,7 @@ export class Libro {
       const code = String(p.cuenta);
       let real = 0;
       for (const r of this.activeRows) {
-        if (ym(r.fecha) !== month || r.clase === 'imprevisto' || r.clase === 'amortizacion') continue;
+        if (ym(r.fecha) !== month || ['imprevisto', 'amortizacion', 'ajuste'].includes(r.clase)) continue;
         if (this.tipo(code) === 'gasto') {
           if (r.debe === code) real += r.importe; if (r.haber === code) real -= r.importe;
         } else if (r.haber === code && this.tipo(r.debe) === 'gasto') real += r.importe;
@@ -470,6 +479,10 @@ export class Libro {
       return { ...p, code, nombre: this.nombre(code), asignado, real: round2(real), resto: round2(asignado - real), pct: asignado ? real / asignado : 0, general: p.mes === '*' };
     }).sort((a, b) => a.code.localeCompare(b.code));
   }
+
+  // ---------- recordatorios ----------
+  recordatorios() { return (this.db.Recordatorios || []).filter((r) => r.texto && !truthy(r.borrado) && !truthy(r.hecho)).map((r) => ({ ...r, fecha: normDate(r.fecha) })).sort((a, b) => a.fecha.localeCompare(b.fecha)); }
+  recordatoriosPendientes(today = todayISO()) { return this.recordatorios().filter((r) => r.fecha && r.fecha <= today); }
 
   // ---------- automatizaciones ----------
   // movimientos automáticos (recurrentes y préstamos) que aún no has confirmado que pasaron de verdad
