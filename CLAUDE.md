@@ -103,17 +103,18 @@ Las líneas son aproximadas. Busca por el nombre de la función.
 
 ### Importar (`js/importar.js`)
 
-- **Extracto del banco** (`pasoExtracto` → `pasoMapa` → `pasoClasificar`): se elige la cuenta y el archivo.
-  - Formatos: CSV y Excel (SheetJS 0.18.5 desde cdnjs; los «.xls» que son HTML o CSV también), Norma 43 (`parseN43`), CAMT.053 (`parseCAMT`) y OFX/QFX (`parseOFX`). `detectFormat` decide. SEPA no es formato de extracto: para eso están Norma 43 y CAMT.053.
-  - En CSV/Excel, `guessMapping` adivina la cabecera y las columnas (fecha, concepto, importe o cargo/abono, comisión, estado) y el usuario las corrige con vista previa. `parseNum`/`parseDate` aceptan formatos españoles e ingleses y números de serie de Excel.
-  - `prepararFilas`: propone la contrapartida aprendiendo del historial (`claveConcepto` + `buildIndex`), luego si menciona otra cuenta propia (traspaso) y luego por palabras clave (`KW`). Marca como «ya apuntado» lo que tiene un movimiento igual en esa cuenta (mismo importe y signo, ±3 días) o el mismo `origen` `ext:<hash>` de una importación anterior, y deja fuera lo anterior a `inicio`.
-  - Al clasificar uno a mano, los que tienen la misma clave de concepto se clasifican igual. Cada fila puede marcarse como imprevisto. `asientosDeFilas` crea los apuntes con `origen: ext:<hash>`.
+- **Extracto del banco, en modo conciliar** (`pasoExtracto` → `pasoMapa` → `empezarConciliar` → `pasoClasificar`): se elige la cuenta y el archivo. No pisa lo apuntado a mano.
+  - Formatos: CSV y Excel (SheetJS 0.18.5 desde cdnjs; los «.xls» que son HTML o CSV también), Norma 43 (`parseN43`), CAMT.053 (`parseCAMT`) y OFX/QFX (`parseOFX`). `detectFormat` decide.
+  - En CSV/Excel, `guessMapping` adivina cabecera y columnas (fecha, concepto + `concepto2` «más detalle», importe o cargo/abono, `saldo`, comisión, estado); el usuario corrige con vista previa. Ibercaja: «Fecha Oper», Concepto + Descripción, Importe, Saldo.
+  - `prepararFilas` (orden por fecha, `hash`, categoría propuesta por historial/traspaso/palabras clave) y `conciliar(L, banco, rows)`: cada fila queda `cuadra` (mismo importe y ±3 días: se enlaza sola), `revisar` (hay candidatos: importe dentro de máx(3 €, 15 %) y ±10 días), `nuevo`, `hecho` (ya conciliada antes) o `previo` (antes de `inicio`). Devuelve `soloFin`: lo apuntado en esa cuenta entre la primera y la última fecha del extracto que no está enlazado.
+  - Pantalla uno a uno (o «Ver todos»): «Es este» (con casilla «dejarlo con el importe y la fecha del banco»), «Añadir como nuevo» con categoría (y casilla Imprevisto) o «Ignorar». «Solo en Financito»: Se queda / Se borrará (no salen los enlazados ni los candidatos aún sin decidir). Comprobación de saldo si el extracto trae columna Saldo y, al terminar, botón al cierre de saldos con ese saldo.
+  - `planConciliacion` → `{upd, add}`: un enlace pone `Diario.conciliado = <hash>` (y `confirmado` si era automático, e importe/fecha si se ajusta); un nuevo se crea con `origen: ext:<hash>` y `conciliado`. Nada se guarda hasta «Aplicar». Reimportar el mismo extracto deja lo hecho como «ya conciliado».
 - **Con ayuda de Claude** (`pasoClaude` → `revisarJSON`): `promptClaude` genera las instrucciones con el plan de cuentas del usuario; este las pega en claude.ai con sus capturas, Excel o Sheets y pega la respuesta. `extraerJSON` saca los bloques ```json (uno o varios) y `planImport` valida (cuentas que no existen, fechas, importes negativos → se dan la vuelta, duplicados por firma fecha|debe|haber|importe) y enseña la revisión antes de importar. El JSON de Ajustes pasa por la misma revisión.
 - Para probar: fixtures de cada formato en un script de Playwright, siempre en **modo demo** (el usuario usa su cuenta real a diario: nunca probar en ella).
 
 ## Modelo de datos (pestañas de la hoja = `TABLES` en model.js)
 
-- `Diario`: `id, asiento, fecha, concepto, debe, haber, importe, clase, origen, notas, creado, borrado`.
+- `Diario`: `id, asiento, fecha, concepto, debe, haber, importe, clase, origen, notas, creado, borrado, confirmado, conciliado` (`conciliado` = hash de la línea del extracto con la que se enlazó).
   - Cada fila es un apunte debe/haber por un importe; varias filas con el mismo `asiento` forman un asiento compuesto.
   - El borrado es lógico, con la columna `borrado`.
 - `clase`: `corriente`, `imprevisto`, `ingreso`, `traspaso`, `patrimonial`, `amortizacion`, `apertura`, `ajuste` o `historico`.
@@ -209,4 +210,4 @@ La lista viva para el usuario está en su página de Notion «Financito» (secci
 6. Opcional: login con Apps Script y contraseña propia.
 7. Opcional: provisión de imprevistos.
 8. Opcional: una tarea programada que genere o envíe el reporte del mes anterior cada día 1.
-9. **Importador en modo «conciliar»** (pedido por el usuario): ir movimiento a movimiento del extracto, mostrando antes los candidatos ya apuntados en esa cuenta con importe aproximado (no al céntimo) y fecha cercana, para elegir «es este» (se ajusta al importe y la fecha del banco), «es nuevo» o «ignorar». Así lo manual y lo importado no se pisan.
+9. **Importador en modo «conciliar»: hecho (v47, 4/12/2026).** Falta afinar con extractos de Revolut, Trade Republic y Openbank. Lo pedido era: ir movimiento a movimiento del extracto, mostrando antes los candidatos ya apuntados en esa cuenta con importe aproximado (no al céntimo) y fecha cercana, para elegir «es este» (se ajusta al importe y la fecha del banco), «es nuevo» o «ignorar». Así lo manual y lo importado no se pisan.
