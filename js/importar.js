@@ -422,7 +422,8 @@ function pasoExtracto(box, esc) {
     const sf = s.saldoFinal;
     box.innerHTML = `<div class="card center"><div style="font-size:40px">✅</div><h2 style="margin:6px 0">Extracto conciliado</h2><p class="muted small">En ${esc(L.nombre(s.banco))}: ${esc(s.hechoTxt || '')}. Lo que dejaste sin decidir no se ha tocado.</p>
       ${sf ? `<p class="small">Para dejar ${esc(L.nombre(s.banco))} cuadrada, haz un cierre con el saldo del banco (${eur(sf.saldo)} el ${esc(C.shortDate(sf.fecha))}).</p><button class="btn primary block" id="gocz" style="margin-bottom:8px">Hacer el cierre con ese saldo</button>` : ''}
-      <div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap"><a class="btn" href="#/diario" id="verimp">Ver movimientos</a><button class="btn" id="otro">Importar otro extracto</button></div></div>`;
+      <div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap"><a class="btn" href="#/diario" id="verimp">Ver movimientos</a><button class="btn" id="gorevi">🩺 Revisar errores</button><button class="btn" id="otro">Importar otro extracto</button></div></div>`;
+    C.$('#gorevi').onclick = () => { C.S.informe = 'revision'; location.hash = '#/informes'; };
     C.$('#gocz')?.addEventListener('click', () => { C.S.informe = 'cuadre'; C.S.cuadreFecha = sf.fecha; C.S.cuadreVals = { [s.banco]: String(sf.saldo).replace('.', ',') }; location.hash = '#/informes'; });
     C.$('#verimp').onclick = () => { C.S.diario = { ...C.S.diario, cuenta: s.banco, mes: '', q: '' }; };
     C.$('#otro').onclick = () => abrirImportar('extracto', { banco: s.banco });
@@ -432,6 +433,7 @@ function pasoExtracto(box, esc) {
   s.banco ??= L.principal && L.byCode[L.principal] ? L.principal : bancos[0]?.codigo;
   const c = L.byCode[s.banco];
   box.innerHTML = `<div class="card"><h2 style="margin-top:0">Importar un extracto</h2>
+      ${C.S.store.kind === 'prueba' ? '' : '<p class="small" style="margin-top:0">🧪 ¿Primera vez con este banco? Prueba antes en <a href="#" id="goprueba">modo pruebas</a>: una copia de tus datos donde nada llega a tu hoja hasta que lo confirmes.</p>'}
       <p class="small muted" style="margin-top:0">Descarga los movimientos desde la web o la app de tu banco y súbelos aquí. No pisa lo que apuntas a mano: cada movimiento del banco se compara con lo que ya tienes en esa cuenta. Lo que cuadra al céntimo se enlaza solo; si hay algo parecido (otro importe o unos días de diferencia) te lo enseño para que decidas si es ese; y lo que no está, lo añades con su categoría. Nada se guarda hasta que pulses «Aplicar».</p>
       <div class="field"><label class="lbl">¿De qué cuenta es el extracto?</label><button type="button" class="picker" id="ibanco"><span class="pk-ic">${C.emojiFor(c)}</span><span class="pk-txt"><span class="pk-name">${esc(c?.nombre || 'Elegir…')}</span><span class="pk-sub">${esc(c ? displayGroup(c) : '')}</span></span><span class="pk-caret">›</span></button></div>
       <label class="btn primary block" for="ifile">Elegir archivo del banco…</label><input type="file" id="ifile" hidden accept=".csv,.txt,.tsv,.xls,.xlsx,.ods,.n43,.aeb,.q43,.csb,.xml,.ofx,.qfx">
@@ -443,6 +445,7 @@ function pasoExtracto(box, esc) {
         <li><strong>CAMT.053</strong> (.xml): el extracto europeo ISO 20022. SEPA en sí es para órdenes de pago; para extractos el estándar es este.</li>
         <li><strong>OFX / QFX:</strong> el formato de Money y Quicken, que dan algunos bancos y brokers.</li>
       </ul></details>`;
+  C.$('#goprueba')?.addEventListener('click', (e) => { e.preventDefault(); C.entrarPrueba(); });
   C.$('#ibanco').onclick = () => C.openPicker({ title: 'Cuenta del extracto', selected: s.banco, filter: (x) => ['dinero', 'deuda'].includes(kindOf(x)), onPick: (code) => { s.banco = code; viewImportar(); } });
   C.$('#ifile').onchange = async (e) => {
     const file = e.target.files[0]; if (!file) return;

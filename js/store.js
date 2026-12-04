@@ -200,6 +200,60 @@ export class LocalStore {
   reset() { LS.del('demo_db'); this._mem = null; }
 }
 
+// ---------- modo pruebas ----------
+// Una copia de tus datos reales en este navegador. Puedes importar, borrar o cambiar lo que quieras:
+// nada llega a tu hoja hasta que pulses «Pasar a mi hoja» (o se descarta al salir).
+const KEY_DE = { Cuentas: 'codigo', Config: 'clave' };
+const claveDe = (t, o) => String(o[KEY_DE[t] || 'id'] ?? '');
+const limpio = (o) => { const { _row, ...r } = o; return r; };
+export class PruebaStore extends LocalStore {
+  constructor() { super(); this.kind = 'prueba'; }
+  _read() { try { return JSON.parse(LS.get('prueba_db') || 'null'); } catch { return null; } }
+  _write(db) { LS.set('prueba_db', JSON.stringify(db)); this._mem = db; }
+  async load() {
+    const db = this._read() || this._mem; if (!db) throw new Error('No hay copia de pruebas. Sal del modo pruebas y vuelve a entrar.');
+    for (const t of Object.keys(TABLES)) { db[t] ??= []; db[t].forEach((o, i) => { o._row = i + 2; }); }
+    return structuredClone(db);
+  }
+  static empezar(db) {
+    const copia = Object.fromEntries(Object.keys(TABLES).map((t) => [t, (db[t] || []).map(limpio)]));
+    LS.set('prueba_base', JSON.stringify(copia)); LS.set('prueba_db', JSON.stringify(copia)); LS.set('prueba', String(Date.now()));
+  }
+  static salir() { LS.del('prueba_db'); LS.del('prueba_base'); LS.del('prueba'); }
+  static activo() { return !!LS.get('prueba') && !!LS.get('prueba_db'); }
+  static desde() { return Number(LS.get('prueba') || 0); }
+  // qué ha cambiado respecto a la copia inicial, tabla a tabla
+  static cambios() {
+    let base; let db; try { base = JSON.parse(LS.get('prueba_base') || '{}'); db = JSON.parse(LS.get('prueba_db') || '{}'); } catch { return {}; }
+    const out = {};
+    for (const t of Object.keys(TABLES)) {
+      const b = base[t] || []; const d = (db[t] || []).map(limpio);
+      const upd = []; const add = d.slice(b.length);
+      for (let i = 0; i < b.length && i < d.length; i++) if (JSON.stringify(b[i]) !== JSON.stringify(d[i])) upd.push({ antes: b[i], ahora: d[i] });
+      if (upd.length || add.length) out[t] = { upd, add };
+    }
+    return out;
+  }
+  // lleva los cambios a la hoja real. Si alguna fila cambió allí mientras probabas, no la pisa: la devuelve como conflicto
+  static async aplicar(real) {
+    const ch = PruebaStore.cambios(); const dbReal = await real.load(); const conflictos = []; let n = 0;
+    for (const [t, { upd, add }] of Object.entries(ch)) {
+      const byKey = new Map((dbReal[t] || []).map((o) => [claveDe(t, o), o]));
+      const ups = [];
+      for (const { antes, ahora } of upd) {
+        const r = byKey.get(claveDe(t, antes));
+        if (!r || JSON.stringify(Object.fromEntries(TABLES[t].map((k) => [k, String(r[k] ?? '')]))) !== JSON.stringify(Object.fromEntries(TABLES[t].map((k) => [k, String(antes[k] ?? '')])))) { conflictos.push({ t, fila: ahora }); continue; }
+        ups.push({ ...ahora, _row: r._row });
+      }
+      const nuevos = add.filter((o) => !byKey.has(claveDe(t, o)) || !claveDe(t, o));
+      if (ups.length) await real.update(t, ups);
+      for (let i = 0; i < nuevos.length; i += 400) await real.add(t, nuevos.slice(i, i + 400));
+      n += ups.length + nuevos.length;
+    }
+    return { n, conflictos };
+  }
+}
+
 // datos de ejemplo para probar la app sin conectar Google
 function seedDemo(db) {
   const d = new Date(); const y = d.getFullYear(); const m = d.getMonth() + 1;

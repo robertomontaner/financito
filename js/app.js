@@ -1,5 +1,6 @@
 import { CONFIG } from './config.js';
-import { auth, AuthError, SheetsStore, LocalStore } from './store.js';
+import { auth, AuthError, SheetsStore, LocalStore, PruebaStore } from './store.js';
+import { revisar, NIVEL } from './revision.js';
 import {
   Libro, TABLES, CLASES, uid, round2, num, truthy, todayISO, ym, addMonths, eur, fmt, MESES, mesLargo, normDate, cuadroPrestamo, participacion, pad, kindOf, KIND_LABEL, displayGroup, nextCode, lastDay, monthsBetween,
 } from './model.js';
@@ -156,7 +157,7 @@ async function reload({ automations = false } = {}) {
     if (dup.length) { await S.store.update('Diario', dup.map((r) => ({ ...r, borrado: 1 }))); S.libro.set(await S.store.load()); }
     await migrar();
   }
-  refreshBell();
+  refreshBell(); pintarFranjaPrueba();
 }
 
 async function setConfig(clave, valor) {
@@ -250,6 +251,7 @@ async function boot() {
   const red = auth.handleRedirect();
   if (red?.error && red.error !== 'state') LS.set('silent_fail', String(Date.now()));
   const mode = LS.get('mode');
+  if (mode && PruebaStore.activo()) { S.store = new PruebaStore(); return start(); }
   if (mode === 'demo') { S.store = new LocalStore(); return start(); }
   if (mode === 'google' || red?.ok) {
     LS.set('mode', 'google');
@@ -274,7 +276,7 @@ async function start() {
     await reload({ automations: true });
     $('#nav').hidden = false;
     window.addEventListener('hashchange', render);
-    if (S.store.kind !== 'demo') keepSession();
+    if (LS.get('mode') === 'google') keepSession();
     if (!location.hash || location.hash === '#') location.hash = '#/inicio'; else render();
   } catch (e) { fail(e); }
 }
@@ -464,12 +466,100 @@ function render() {
   const r = (location.hash.replace(/^#\/?/, '').split('/')[0]) || 'inicio';
   $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.r === r));
   $('#title').textContent = { inicio: 'Financito', mes: 'Mes', apuntar: 'Apuntar', diario: 'Movimientos', informes: 'Informes', ajustes: 'Ajustes', graficos: 'Gráficos', inversiones: 'Inversiones', importar: 'Importar' }[r] || 'Financito';
-  $('#topbar-actions').innerHTML = `${S.store.kind === 'demo' ? '<span class="chip">demo</span>' : ''}<a href="#/inversiones" class="iconbtn ${r === 'inversiones' ? 'on' : ''}" aria-label="Inversiones" title="Inversiones"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></a><a href="#/graficos" class="iconbtn ${r === 'graficos' ? 'on' : ''}" aria-label="Gráficos" title="Gráficos"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></a><button class="iconbtn bell" id="bell" aria-label="Por confirmar" title="Automáticos por confirmar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>${(() => { const n = avisos(); return n ? `<span class="badge">${n}</span>` : ''; })()}</button><a href="#/ajustes" class="iconbtn ${r === 'ajustes' ? 'on' : ''}" aria-label="Ajustes">⚙</a>`;
+  pintarFranjaPrueba();
+  $('#topbar-actions').innerHTML = `${S.store.kind === 'demo' ? '<span class="chip">demo</span>' : ''}${S.store.kind === 'prueba' ? '<span class="chip warn">pruebas</span>' : ''}<a href="#/inversiones" class="iconbtn ${r === 'inversiones' ? 'on' : ''}" aria-label="Inversiones" title="Inversiones"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></a><a href="#/graficos" class="iconbtn ${r === 'graficos' ? 'on' : ''}" aria-label="Gráficos" title="Gráficos"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></a><button class="iconbtn bell" id="bell" aria-label="Por confirmar" title="Automáticos por confirmar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>${(() => { const n = avisos(); return n ? `<span class="badge">${n}</span>` : ''; })()}</button><a href="#/ajustes" class="iconbtn ${r === 'ajustes' ? 'on' : ''}" aria-label="Ajustes">⚙</a>`;
   $('#bell').onclick = abrirConfirmar;
   view().classList.toggle('wide', ['graficos', 'informes', 'inversiones', 'importar'].includes(r));
   view().classList.toggle('cols', ['inicio', 'mes', 'ajustes'].includes(r));
   (ROUTES[r] || viewInicio)();
   view().focus({ preventScroll: true });
+}
+
+// ---------------- MODO PRUEBAS ----------------
+// Copia de tus datos en este navegador: importa, borra o cambia lo que quieras sin tocar tu hoja.
+// Al final, «Pasar a mi hoja» lleva los cambios (sin pisar lo que haya cambiado allí mientras tanto) o «Salir» los descarta.
+function entrarPrueba() {
+  if (!confirm('Modo pruebas: trabajarás sobre una copia de tus datos guardada solo en este navegador.\n\nPuedes importar extractos, borrar o cambiar lo que quieras. Nada llega a tu hoja hasta que pulses «Pasar a mi hoja»; si sales sin pasarlo, se descarta.\n\n¿Entrar?')) return;
+  PruebaStore.empezar(S.libro.db); S.store = new PruebaStore(); S.cambiosVistos = 0;
+  reload().then(() => { render(); toast('🧪 Estás en modo pruebas'); }).catch(fail);
+}
+function resumenCambios() {
+  const ch = PruebaStore.cambios(); let n = 0; for (const t of Object.values(ch)) n += t.upd.length + t.add.length;
+  return { ch, n };
+}
+function pintarFranjaPrueba() {
+  let bar = $('#prueba-bar');
+  if (S.store?.kind !== 'prueba') { bar?.remove(); return; }
+  if (!bar) { bar = document.createElement('div'); bar.id = 'prueba-bar'; view().before(bar); }
+  const { n } = resumenCambios();
+  bar.innerHTML = `<div class="pb-in"><span class="grow">🧪 <strong>Modo pruebas</strong> · tu hoja no se toca${n ? ` · ${n} cambio${n > 1 ? 's' : ''}` : ''}</span>
+    ${n ? '<button class="btn sm" id="pbver">Ver</button><button class="btn sm primary" id="pbok">Pasar a mi hoja</button>' : ''}<button class="btn sm" id="pbout">Salir</button></div>`;
+  $('#pbver')?.addEventListener('click', verCambiosPrueba);
+  $('#pbok')?.addEventListener('click', aplicarPrueba);
+  $('#pbout').onclick = () => {
+    const { n: k } = resumenCambios();
+    if (!confirm(k ? `¿Salir del modo pruebas y descartar ${k} cambio${k > 1 ? 's' : ''}? Tu hoja se queda como estaba.` : '¿Salir del modo pruebas?')) return;
+    PruebaStore.salir(); S.libro = null; location.reload();
+  };
+}
+function verCambiosPrueba() {
+  const { ch } = resumenCambios(); const L = S.libro;
+  const nom = { Diario: 'Movimientos', Cuentas: 'Cuentas', Recurrentes: 'Automatizaciones', RepartoMes: 'Plan del mes', Config: 'Ajustes', Saldos: 'Cierres de saldos' };
+  const mov = (r, extra = '') => `<li><div class="grow"><div class="t">${esc(r.concepto || '')}${extra}</div><div class="s">${esc(String(r.fecha || '').slice(0, 10))} · ${esc(L.nombre(String(r.haber)))} → ${esc(L.nombre(String(r.debe)))}</div></div><span class="amount">${eur(num(r.importe))}</span></li>`;
+  const html = Object.entries(ch).map(([t, { upd, add }]) => {
+    if (t !== 'Diario') return `<p class="small"><strong>${esc(nom[t] || t)}</strong>: ${add.length ? `${add.length} nuevo${add.length > 1 ? 's' : ''}` : ''}${add.length && upd.length ? ' y ' : ''}${upd.length ? `${upd.length} cambiado${upd.length > 1 ? 's' : ''}` : ''}</p>`;
+    const borr = upd.filter((u) => truthy(u.ahora.borrado) && !truthy(u.antes.borrado)); const cam = upd.filter((u) => !borr.includes(u));
+    return `${add.length ? `<h3>Movimientos nuevos (${add.length})</h3><ul class="list">${add.slice(0, 60).map((r) => mov(r)).join('')}</ul>${add.length > 60 ? `<p class="small muted">…y ${add.length - 60} más</p>` : ''}` : ''}
+      ${cam.length ? `<h3>Movimientos cambiados (${cam.length})</h3><ul class="list">${cam.slice(0, 60).map((u) => mov(u.ahora, num(u.antes.importe) !== num(u.ahora.importe) ? ` <span class="chip">antes ${eur(num(u.antes.importe))}</span>` : String(u.antes.fecha).slice(0, 10) !== String(u.ahora.fecha).slice(0, 10) ? ` <span class="chip">antes ${esc(String(u.antes.fecha).slice(0, 10))}</span>` : '')).join('')}</ul>` : ''}
+      ${borr.length ? `<h3>Movimientos borrados (${borr.length})</h3><ul class="list">${borr.slice(0, 60).map((u) => mov(u.antes)).join('')}</ul>` : ''}`;
+  }).join('') || '<p class="muted">Aún no has cambiado nada.</p>';
+  openModal(`<h2>Cambios en modo pruebas</h2><p class="small muted">Esto es lo que pasaría a tu hoja con «Pasar a mi hoja».</p>${html}<button class="btn block" data-close style="margin-top:12px">Cerrar</button>`);
+}
+async function aplicarPrueba() {
+  const { n } = resumenCambios(); if (!n) return;
+  if (!confirm(`¿Pasar ${n} cambio${n > 1 ? 's' : ''} a tu hoja?\n\nSi alguna fila ha cambiado en tu hoja mientras probabas (por ejemplo desde el móvil), esa no se pisa y te lo digo.`)) return;
+  const modo = LS.get('mode');
+  if (modo === 'google' && !auth.token()) { toast('Tu sesión de Google ha caducado: la renuevo y vuelve a pulsar «Pasar a mi hoja»'); setTimeout(() => auth.login('none'), 1200); return; }
+  try {
+    const real = modo === 'demo' ? new LocalStore() : new SheetsStore();
+    if (modo !== 'demo' && !(await real.findSheet())) throw new Error('No encuentro tu hoja de Financito');
+    toast('Pasando los cambios…');
+    const { n: hechos, conflictos } = await PruebaStore.aplicar(real);
+    PruebaStore.salir(); S.store = real; await reload(); render();
+    if (conflictos.length) alert(`Pasados ${hechos} cambios. ${conflictos.length} no se pasaron porque esa fila había cambiado en tu hoja mientras probabas (o ya no existe). Revísalos a mano:\n\n${conflictos.slice(0, 15).map((c) => `· ${c.t}: ${c.fila.concepto || c.fila.nombre || c.fila.clave || c.fila.id}`).join('\n')}`);
+    else toast(`✓ ${hechos} cambio${hechos === 1 ? '' : 's'} pasado${hechos === 1 ? '' : 's'} a tu hoja`);
+  } catch (e) { fail(e); }
+}
+
+// ---------------- REVISIÓN (Informes → Revisión) ----------------
+const revOk = () => new Set(String(S.libro.config.revision_ok || '').split('\n').filter(Boolean));
+function hallazgos() { const ok = revOk(); const all = revisar(S.libro); return { all, vivos: all.filter((h) => !ok.has(h.key)), ok: all.filter((h) => ok.has(h.key)) }; }
+function infRevision() {
+  const L = S.libro; const box = $('#inf'); const { vivos, ok } = hallazgos();
+  const f = S.revFiltro || 'todo';
+  const n = (lv) => vivos.filter((h) => h.nivel === lv).length;
+  const lista = vivos.filter((h) => f === 'todo' || h.nivel === f);
+  const byId = new Map(L.rows.map((r) => [String(r.id), r]));
+  const origenTxt = (r) => (/^rec:/.test(r.origen) ? 'automático' : /^pres:/.test(r.origen) ? 'préstamo' : /^ext:/.test(r.origen || '') ? 'importado' : r.origen === 'cuadre' ? 'cierre' : /^rep:/.test(r.origen) ? 'reparto' : 'a mano');
+  const movLi = (id, borrable) => { const r = byId.get(String(id)); if (!r) return ''; return `<li><div class="grow"><div class="t">${esc(r.concepto || '(sin concepto)')} <span class="chip">${origenTxt(r)}</span>${r.conciliado ? ' <span class="chip ok">conciliado</span>' : ''}</div><div class="s">${esc(r.fecha || 'sin fecha')} · ${esc(L.nombre(r.haber))} → ${esc(L.nombre(r.debe))}</div></div><span class="amount">${eur(r.importe)}</span><button class="btn sm" data-ed="${esc(r.id)}">Editar</button>${borrable ? `<button class="btn sm danger" data-del="${esc(r.id)}">Borrar</button>` : ''}</li>`; };
+  const card = (h, i, dim) => `<div class="card rev ${dim ? 'dim' : ''}"><div class="row" style="gap:8px;align-items:flex-start"><span class="chip ${NIVEL[h.nivel][1]}">${NIVEL[h.nivel][0]}</span><strong class="grow">${esc(h.titulo)}</strong></div>
+    <p class="small" style="margin:6px 0">${esc(h.texto)}</p>
+    ${h.ids.length ? `<ul class="list">${h.ids.slice(0, 12).map((id) => movLi(id, h.borrables)).join('')}</ul>${h.ids.length > 12 ? `<p class="small muted">…y ${h.ids.length - 12} más</p>` : ''}` : ''}
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">${h.rec ? `<button class="btn sm" data-rec="${esc(h.rec)}">Abrir automatización</button>` : ''}${h.rec2 ? `<button class="btn sm" data-rec="${esc(h.rec2)}">Abrir la otra</button>` : ''}${h.confirmar ? '<button class="btn sm primary" data-conf>Confirmar ahora</button>' : ''}${h.tipo === 'negativo' || h.tipo === 'descuadre' || h.tipo === 'cerradasaldo' ? '<button class="btn sm" data-cz>Ir al cierre de saldos</button>' : ''}<span class="grow"></span>
+    ${dim ? `<button class="btn sm" data-unok="${i}">Volver a mostrar</button>` : `<button class="btn sm" data-ok="${i}">No es un error</button>`}</div></div>`;
+  box.innerHTML = `<div class="kpis g3"><div class="kpi"><div class="l">Errores</div><div class="v ${n('error') ? 'neg' : 'pos'}">${n('error')}</div></div><div class="kpi"><div class="l">Para revisar</div><div class="v">${n('aviso')}</div></div><div class="kpi"><div class="l">Para saber</div><div class="v">${n('info')}</div></div></div>
+    <div class="seg mini" style="margin:12px 0">${[['todo', 'Todo'], ['error', 'Errores'], ['aviso', 'Revisa'], ['info', 'Para saber']].map(([k, l]) => `<button data-rf="${k}" class="${f === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${lista.length ? lista.map((h) => card(h, vivos.indexOf(h), false)).join('') : `<div class="card center"><div style="font-size:32px">✨</div><strong>${vivos.length ? 'Nada en este filtro' : 'No encuentro nada raro'}</strong><p class="small muted" style="margin-bottom:0">Busco duplicados, automáticos que se pisan con lo apuntado a mano, cuentas que no existen o cerradas, bancos en negativo, importes o fechas imposibles y descuadres grandes.</p></div>`}
+    ${ok.length ? `<details class="card" style="margin-top:12px"><summary>Marcados como «no es un error» (${ok.length})</summary>${ok.map((h, i) => card(h, i, true)).join('')}</details>` : ''}`;
+  const guardarOk = async (set) => { try { await setConfig('revision_ok', [...set].join('\n')); await reload(); infRevision(); } catch (e) { fail(e); } };
+  $$('[data-rf]', box).forEach((b) => { b.onclick = () => { S.revFiltro = b.dataset.rf; infRevision(); }; });
+  $$('[data-ok]', box).forEach((b) => { b.onclick = () => { const set = revOk(); set.add(vivos[Number(b.dataset.ok)].key); guardarOk(set); }; });
+  $$('[data-unok]', box).forEach((b) => { b.onclick = () => { const set = revOk(); set.delete(ok[Number(b.dataset.unok)].key); guardarOk(set); }; });
+  $$('[data-ed]', box).forEach((b) => { b.onclick = () => editEntry(b.dataset.ed); });
+  $$('[data-del]', box).forEach((b) => { b.onclick = async () => { const r = byId.get(b.dataset.del); if (!r || !confirm(`¿Borrar «${r.concepto}» (${eur(r.importe)}, ${r.fecha})?`)) return; try { await updateRows('Diario', [{ ...r, borrado: 1 }]); toast('Borrado'); infRevision(); } catch (e) { fail(e); } }; });
+  $$('[data-rec]', box).forEach((b) => { b.onclick = () => editRecurrente(b.dataset.rec); });
+  $$('[data-conf]', box).forEach((b) => { b.onclick = abrirConfirmar; });
+  $$('[data-cz]', box).forEach((b) => { b.onclick = () => { S.informe = 'cuadre'; viewInformes(); }; });
 }
 
 // ---------------- INICIO ----------------
@@ -487,6 +577,7 @@ function viewInicio() {
   view().innerHTML = `
     ${S.autoMsg ? `<div class="banner">⚙ ${esc(S.autoMsg)}</div>` : ''}
     ${S.store.kind === 'demo' ? '<div class="banner warn">Estás en modo demo: los datos son de ejemplo y solo se guardan en este navegador.</div>' : ''}
+    ${(() => { const v = hallazgos().vivos.filter((h) => h.nivel !== 'info'); const e = v.filter((h) => h.nivel === 'error').length; return v.length ? `<a class="banner ${e ? 'warn' : ''}" href="#/informes" data-inf="revision" style="display:block;text-decoration:none">🩺 La revisión ha encontrado ${e ? `${e} error${e > 1 ? 'es' : ''}${v.length > e ? ` y ${v.length - e} cosa${v.length - e > 1 ? 's' : ''} para revisar` : ''}` : `${v.length} cosa${v.length > 1 ? 's' : ''} para revisar`} →</a>` : ''; })()}
     <h1 style="text-transform:capitalize">${esc(mesLargo(mes))}</h1>
     ${(() => { const P = L.planMes(mes); if (P.previo) return ''; if (!P.hasPlan && L.fuentePlan(mes)) return `<a class="banner" href="#/mes" style="display:block;text-decoration:none">📝 Prepara el plan de ${esc(MESES_LARGOS_MES(mes))}: copia el del mes anterior y ajústalo →</a>`; return P.pendientes.length ? `<a class="banner" href="#/mes" style="display:block;text-decoration:none">📬 Reparto de ${esc(MESES_LARGOS_MES(mes))} pendiente: ${P.pendientes.length} traspaso${P.pendientes.length > 1 ? 's' : ''} por ${eur(P.pendientes.reduce((s2, l) => s2 + l.plan, 0), 0)} →</a>` : ''; })()}
     <div class="kpis g4">
@@ -901,13 +992,14 @@ function viewDiario() {
 }
 
 // ---------------- INFORMES ----------------
-const INFORMES = [['libro', 'Libro diario'], ['mayor', 'Libro mayor'], ['pyg', 'PyG'], ['balance', 'Balance'], ['cuadre', 'Bancos'], ['reporte', 'Reporte']];
+const INFORMES = [['libro', 'Libro diario'], ['mayor', 'Libro mayor'], ['pyg', 'PyG'], ['balance', 'Balance'], ['cuadre', 'Bancos'], ['revision', 'Revisión'], ['reporte', 'Reporte']];
 const INF_HELP = {
   libro: ['Libro diario', 'Todos los asientos en orden de fecha. Cada uno dice qué cuenta recibe (debe) y cuál entrega (haber). Debe y haber siempre suman lo mismo.'],
   mayor: ['Libro mayor', 'Los mismos asientos, pero ordenados por cuenta: cada cuenta es una «T» con el debe a la izquierda y el haber a la derecha. Cada movimiento aparece dos veces: en el debe de una cuenta y en el haber de otra. Toca un apunte para ver sus dos mitades iluminadas.'],
   pyg: ['PyG · ¿cuánto ahorro?', 'Solo cuentas de gasto (6) e ingreso (7). Ingresos − gastos = ahorro. Los traspasos y el reparto no aparecen: solo mueven dinero entre tus cuentas.'],
   balance: ['Balance · ¿cuánto tengo?', 'Lo que tienes (bancos, inversiones, bienes) y lo que debes, a final de mes. Sube cada mes lo que ahorras.'],
   reporte: ['Reporte mensual', 'Un resumen ejecutivo del mes en dos páginas: ahorro, gastos frente a tu media, plan, balance y evolución. Para imprimir o guardar como PDF.'],
+  revision: ['Revisión de errores', 'Busco cosas que suelen ser errores: duplicados, movimientos apuntados a mano que ya genera una automatización, automatizaciones repetidas o que usan cuentas cerradas, cuentas que no existen, bancos que se quedan en negativo, importes o fechas imposibles y descuadres grandes. Lo que esté bien lo marcas como «no es un error» y no vuelve a salir.'],
   cuadre: ['Cierre de saldos', 'Escribes lo que dice cada banco y Financito apunta una corrección donde no cuadre (céntimos, gastos olvidados).'],
 };
 function viewInformes() {
@@ -919,7 +1011,7 @@ function viewInformes() {
       <p class="small muted">La pestaña <strong>Mes</strong> es la de caja: el reparto solo pasa dinero de ${esc(S.libro.principal ? S.libro.nombre(S.libro.principal) : 'tu cuenta principal')} a otras cuentas (traspasos), así que cambia el balance de cada cuenta pero no la PyG.</p></details>
     <div id="inf" style="margin-top:12px"></div>`;
   $$('.seg button[data-i]').forEach((b) => { b.onclick = () => { S.informe = b.dataset.i; viewInformes(); }; });
-  ({ libro: infLibro, mayor: infMayor, pyg: infPyG, balance: infBalance, cuadre: infCuadre, reporte: infReporte })[S.informe]();
+  ({ libro: infLibro, mayor: infMayor, pyg: infPyG, balance: infBalance, cuadre: infCuadre, revision: infRevision, reporte: infReporte })[S.informe]();
 }
 
 // rango del periodo elegido
@@ -2172,10 +2264,12 @@ function viewAjustes() {
       <button class="btn block" id="impcl">Importar con ayuda de Claude (Excel, capturas…)</button>
       <label class="btn block" for="imp">Importar archivo de Financito (JSON)</label><input type="file" id="imp" accept=".json,application/json" hidden>
       <button class="btn block" id="exp">Descargar copia de seguridad (JSON)</button>
+      <button class="btn block" id="gorev2">🩺 Revisar errores y duplicados</button>
+      ${S.store.kind === 'prueba' ? '' : '<button class="btn block" id="prueba">🧪 Modo pruebas (una copia: tu hoja no se toca)</button>'}
       ${S.store.kind === 'demo' ? '<button class="btn block" id="resetdemo">Reiniciar datos de ejemplo</button>' : ''}
       <button class="btn block danger" id="logout">${S.store.kind === 'demo' ? 'Salir del modo demo' : 'Cerrar sesión'}</button>
     </div>
-    <p class="small muted center" style="margin-top:18px">${S.store.kind === 'demo' ? 'Modo demo · datos solo en este navegador' : 'Datos en tu Google Sheets'} · ${L.activeRows.length} movimientos</p>`;
+    <p class="small muted center" style="margin-top:18px">${S.store.kind === 'demo' ? 'Modo demo · datos solo en este navegador' : S.store.kind === 'prueba' ? 'Modo pruebas · copia en este navegador' : 'Datos en tu Google Sheets'} · ${L.activeRows.length} movimientos</p>`;
 
   $$('[data-rec]').forEach((li) => { li.onclick = () => editRecurrente(li.dataset.rec); });
   $('#addrec').onclick = () => editRecurrente(null);
@@ -2199,6 +2293,8 @@ function viewAjustes() {
   $('#impext').onclick = (e) => { e.preventDefault(); abrirImportar('extracto'); };
   $('#impcl').onclick = () => abrirImportar('claude');
   $('#exp').onclick = exportar;
+  $('#gorev2').onclick = () => { S.informe = 'revision'; location.hash = '#/informes'; };
+  $('#prueba')?.addEventListener('click', entrarPrueba);
   $('#resetdemo')?.addEventListener('click', async () => { if (!confirm('¿Reiniciar los datos de ejemplo?')) return; S.store.reset(); await reload({ automations: true }); render(); });
   $('#logout').onclick = () => {
     if (!confirm(S.store.kind === 'demo' ? '¿Salir del modo demo?' : '¿Cerrar sesión?')) return;
@@ -2380,7 +2476,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 initImport({
-  S, $, $$, esc, toast, fail, view, render, reload, setConfig, openPicker, emojiFor, newEntry,
+  S, $, $$, esc, toast, fail, view, render, reload, setConfig, openPicker, emojiFor, newEntry, entrarPrueba,
   isGasto, isIngreso, isMoney, isPayer, isUsable: (c) => !!c && c.activa !== 0 && c.activa !== '0',
   shortDate: (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: iso.slice(0, 4) === todayISO().slice(0, 4) ? undefined : '2-digit' }),
 });
