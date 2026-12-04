@@ -203,8 +203,10 @@ La lista viva para el usuario está en su página de Notion «Financito» (secci
 1. **Gráficos / estadísticas:** primera versión de Panorama + Lupa publicada el 4/11/2026; seguir afinando con lo que diga el usuario al usarla.
 2. **Inversiones:** dar de alta sus fondos en la sección Inversiones, y el bitcoin (~700 € invertidos, falta la fecha).
 3. **Mediolanum ya está cerrada:** se hizo «Cambiar de banco» a Ibercaja (5727, ahora cuenta principal). En `Config` había `cuenta_principal` repetida; desde ahora manda la primera fila y `setConfig` actualiza todas.
+3b. **Datos del usuario cuadrados con su extracto de Ibercaja (4/12/2026)**, con copia de seguridad previa en su Drive. Convenciones que quedaron: gastos pagados por trimestre (gimnasio) → cuenta 480 «… pagado por adelantado» (activo): el pago real es un traspaso banco → 480 y la automatización mensual va 6291 ← 480; mamá se paga en efectivo (automatización contra 5701, día 15; sacar de Ibercaja = traspaso a efectivo); aportación mensual a la cuenta de ahorro de la hipoteca = traspaso 5727 → 5729 (automatización). Idea pedida: importador en modo «conciliar» (ver más abajo, punto 9).
 4. Panel de «salud financiera» en Inicio (tasa de ahorro, meses de colchón, gasto corriente frente al año anterior, patrimonio), ofrecido y sin decidir.
 5. Escritorio: Movimientos con filtros en barra lateral, ofrecido.
 6. Opcional: login con Apps Script y contraseña propia.
 7. Opcional: provisión de imprevistos.
 8. Opcional: una tarea programada que genere o envíe el reporte del mes anterior cada día 1.
+9. **Importador en modo «conciliar»** (pedido por el usuario): ir movimiento a movimiento del extracto, mostrando antes los candidatos ya apuntados en esa cuenta con importe aproximado (no al céntimo) y fecha cercana, para elegir «es este» (se ajusta al importe y la fecha del banco), «es nuevo» o «ignorar». Así lo manual y lo importado no se pisan.
