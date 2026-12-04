@@ -684,9 +684,13 @@ function viewMes() {
   const ingHtml = P.ingresos.length ? `<ul class="list">${P.ingresos.map((i) => `<li class="${i.extra ? '' : 'tap'}" ${i.extra ? '' : i.auto ? `data-fijo="${esc(i.id)}"` : `data-ing="${esc(i.linea)}"`}><span class="pk-ic">${emojiFor(L.byCode[i.code])}</span><div class="grow"><div class="t">${esc(i.resto ? `Otros de ${i.nombre}` : i.nombre)}${i.extra ? ' <span class="chip">fuera del plan</span>' : ''}${i.auto ? ` ${i.real > 0 ? '<span class="chip ok">✓ cobrado</span>' : i.override === 0 ? '' : '<span class="chip">pendiente</span>'}${i.override !== null && !i.gen ? `<span class="chip">${i.override ? 'importe especial' : 'saltado'}</span>` : ''}` : ''}</div><div class="s">${i.auto ? `día ${esc(i.dia)} · se apunta solo${i.real || i.override === 0 ? '' : ' · aún no ha llegado'}` : `${i.extra ? '' : `previsto ${eur(i.plan, 0)} · `}entrado ${eur(i.real)}`}</div>${i.plan ? `<div class="bar"><span style="width:${Math.min(100, (i.real / i.plan) * 100)}%"></span></div>` : ''}</div>${money(i.plan || i.real)}</li>`).join('')}</ul>` : '<div class="empty">Añade tus fuentes de ingreso previstas (nómina, cuenta propia…).</div>';
   const linesHtml = ['sobre', 'fondo', 'ahorro'].map((g) => {
     const list = P.lines.filter((l) => l.grupo === g); if (!list.length) return '';
-    return `<h3>${GRUPO_REP[g][0]}</h3><ul class="list">${list.map((l) => {
+    return `<h3>${GRUPO_REP[g][0]}</h3>${g === 'sobre' ? '<p class="small muted" style="margin:-4px 0 6px">«Te quedan» es tu presupuesto del mes: lo que le pasas a esa cuenta este mes menos lo que llevas gastado con ella este mes (no cuentan los imprevistos ni las correcciones del cierre de saldos). El saldo es lo que hay de verdad en la cuenta, incluido lo que sobró de otros meses.</p>' : ''}<ul class="list">${list.map((l) => {
       let sub = '';
-      if (g === 'sobre') { const q = round2((l.done ? l.real : l.plan) - l.gastado); sub = `gastado ${eur(l.gastado)} · <span class="${q < 0 ? 'neg' : ''}">${q < 0 ? `te pasas ${eur(-q)}` : `quedan ${eur(q)}`}</span>`; }
+      if (g === 'sobre') {
+        // «te quedan» = lo que le pasas este mes − lo que llevas gastado con esa cuenta este mes (sin imprevistos ni correcciones del cierre); el saldo es aparte
+        const base = l.done ? l.real : l.plan; const q = round2(base - l.gastado);
+        sub = `de los ${eur(base, 0)} de este mes llevas ${eur(l.gastado)} gastados · <span class="${q < 0 ? 'neg' : 'pos'}">${q < 0 ? `te pasas ${eur(-q)}` : `te quedan ${eur(q)}`}</span>${L.inicio ? ` · saldo en la cuenta: ${eur(L.balanceToDate(l.code))}` : ''}`;
+      }
       if (g !== 'sobre' && L.inicio) sub = `saldo: ${eur(L.balanceToDate(l.code))}`;
       return `<li class="tap" data-line="${esc(l.linea)}"><span class="pk-ic">${emojiFor(L.byCode[l.code])}</span><div class="grow"><div class="t">${esc(l.nombre)} ${tick(l.hecho, l.plan)}</div><div class="s">${sub}</div></div>${money(l.done ? l.real : l.plan)}</li>`;
     }).join('')}</ul>`;
@@ -1463,7 +1467,13 @@ async function viewGraficos() {
   };
 
   // ---------- datos del periodo ----------
+  // revalorizaciones y descuadres del cierre (659/759/663/763) no son gasto ni ingreso de tu día a día:
+  // en el panorama van aparte, como un tramo propio después del ahorro
+  const AJ = new Set(['659', '759', '663', '763']); const noAj = (x) => !AJ.has(x.code);
+  const gMovsReal = (a, b) => { const m = gMovs(a, b); return { ...m, ingresos: m.ingresos.filter(noAj), gastos: m.gastos.filter(noAj) }; };
   const cur = gMovs(from, to);
+  let ajNet = 0;
+  if (!lupa) { ajNet = round2(sumV(cur.ingresos.filter((x) => !noAj(x))) - sumV(cur.gastos.filter((x) => !noAj(x)))); cur.ingresos = cur.ingresos.filter(noAj); cur.gastos = cur.gastos.filter(noAj); }
   const gastosAll = cur.gastos; const impAll = gastosAll.filter((x) => x.imp);
   const gastos = g.imp ? gastosAll : gastosAll.filter((x) => !x.imp);
   const { unit, out: B } = gBuckets(from, to);
@@ -1473,11 +1483,11 @@ async function viewGraficos() {
     const I = sumV(cur.ingresos); const GT = sumV(gastosAll); const A = round2(I - GT);
     const inv = L.invertido(from, to); const apl = L.aplicacion(from, to);
     const blq = Object.fromEntries(BLQ_DEF.map(([k]) => [k, round2(gastosAll.filter((x) => x.bloque === k).reduce((s, x) => s + x.v, 0))]));
-    const refs = gRefs(from, to, (a, b) => { const m = gMovs(a, b); return { I: sumV(m.ingresos), G: sumV(m.gastos) }; });
+    const refs = gRefs(from, to, (a, b) => { const m = gMovsReal(a, b); return { I: sumV(m.ingresos), G: sumV(m.gastos) }; });
     const rI = (k) => (refs[k] ? refs[k].I : null); const rG = (k) => (refs[k] ? refs[k].G : null); const rA = (k) => (refs[k] ? refs[k].I - refs[k].G : null);
     const v = vizMode(); const COL = Object.fromEntries(BLQ_DEF.map(([k, , ci]) => [k, v.s[ci]]));
     // cascada: barras flotantes sobre una misma escala
-    const lo = Math.min(0, A); const hi = Math.max(I, GT, 1); const span = hi - lo; const pos = (x) => ((x - lo) / span) * 100;
+    const R = round2(A + ajNet); const lo = Math.min(0, A, R); const hi = Math.max(I, GT, R, 1); const span = hi - lo; const pos = (x) => ((x - lo) / span) * 100;
     let run = I;
     const wfRow = (label, val, a, b, color, attr = '', sub = '', strong = false) => `<button class="wf-row ${strong ? 'strong' : ''} ${attr ? '' : 'static'}" ${attr}><span class="wf-l">${label}${sub ? `<small>${sub}</small>` : ''}</span><span class="wf-track"><span class="wf-bar" style="left:${pos(Math.min(a, b))}%;width:${Math.max(0.8, Math.abs(pos(b) - pos(a)))}%;background:${color}"></span></span><span class="wf-v">${val}</span></button>`;
     let wf = wfRow('Ingresos', eur(I, 0), 0, I, v.s[5], 'data-goto="ging"', '', true);
@@ -1487,8 +1497,12 @@ async function viewGraficos() {
       run -= blq[k];
     }
     wf += wfRow(`= ${A >= 0 ? 'Ahorro' : 'Te has comido ahorro'}`, eur(A, 0), 0, A, A >= 0 ? v.s[2] : 'var(--neg)', '', I > 0 ? `${fmt((A / I) * 100, 0)} % de lo que entra` : '', true);
+    if (Math.abs(ajNet) >= 0.5) {
+      wf += wfRow(`${ajNet >= 0 ? '+' : '−'} Revalorizaciones y descuadres`, eur(ajNet, 0), A, R, 'var(--muted)', '', 'del cierre de saldos: mercado y lo que no se apuntó');
+      wf += wfRow('= Resultado total', eur(R, 0), 0, R, R >= 0 ? v.s[2] : 'var(--neg)', '', 'lo que de verdad ha cambiado tu dinero', true);
+    }
     const aplRows = APL_DEF.filter(([k]) => Math.abs(apl[k]) >= 0.5);
-    const aplHtml = aplRows.length ? `<div class="wf-split"><div class="small muted" style="margin-bottom:4px">${A >= 0 ? 'Y ese ahorro está en:' : 'Y ha salido de:'}</div>${aplRows.map(([k, l]) => `<div class="wf-apl"><span>${esc(l)}</span><span class="wf-apl-bar"><span style="width:${Math.min(100, (Math.abs(apl[k]) / Math.max(...aplRows.map(([kk]) => Math.abs(apl[kk])))) * 100)}%"></span></span><strong class="${apl[k] < 0 ? 'neg' : ''}">${eur(apl[k], 0)}</strong></div>`).join('')}<div class="small muted" style="margin-top:4px">Suma ${eur(apl.total, 0)} = el ahorro de arriba.</div></div>` : '';
+    const aplHtml = aplRows.length ? `<div class="wf-split"><div class="small muted" style="margin-bottom:4px">${R >= 0 ? `Y ${Math.abs(ajNet) >= 0.5 ? 'ese resultado' : 'ese ahorro'} está en:` : 'Y ha salido de:'}</div>${aplRows.map(([k, l]) => `<div class="wf-apl"><span>${esc(l)}</span><span class="wf-apl-bar"><span style="width:${Math.min(100, (Math.abs(apl[k]) / Math.max(...aplRows.map(([kk]) => Math.abs(apl[kk])))) * 100)}%"></span></span><strong class="${apl[k] < 0 ? 'neg' : ''}">${eur(apl[k], 0)}</strong></div>`).join('')}<div class="small muted" style="margin-top:4px">Suma ${eur(apl.total, 0)} = ${Math.abs(ajNet) >= 0.5 ? 'el resultado total' : 'el ahorro'} de arriba.</div></div>` : '';
 
     const gWhere = g.blq ? gastos.filter((x) => x.bloque === g.blq) : gastos;
     const porCat = Object.entries(groupSum(gWhere, 'code')).filter(([, x]) => x > 0.004).sort((a, b) => b[1] - a[1]);
@@ -1500,13 +1514,13 @@ async function viewGraficos() {
     const mHasta = ym(to < hoy ? to : hoy); const mDesde = ym(from);
     const mesesRango = monthsBetween(mDesde, mHasta).length;
     const mesesES = monthsBetween(mesesRango < 6 ? addMonths(mHasta, -5) : mDesde, mHasta);
-    const esData = mesesES.map((m) => { const mm = gMovs(`${m}-01`, endOfMonth(m)); return { m, I: sumV(mm.ingresos), b: Object.fromEntries(BLQ_DEF.map(([k]) => [k, round2(mm.gastos.filter((x) => x.bloque === k).reduce((s2, x) => s2 + x.v, 0))])) }; });
+    const esData = mesesES.map((m) => { const mm = gMovsReal(`${m}-01`, endOfMonth(m)); return { m, I: sumV(mm.ingresos), b: Object.fromEntries(BLQ_DEF.map(([k]) => [k, round2(mm.gastos.filter((x) => x.bloque === k).reduce((s2, x) => s2 + x.v, 0))])) }; });
 
     view().innerHTML = `${toolbar}
       <div class="kpis g4">
         <div class="kpi"><div class="lbl">Ingresos</div><div class="val">${eur(I, 0)}</div>${cmp(I, rI('media'), 'tu media', true) || cmp(I, rI('ly'), 'hace un año', true)}</div>
         <div class="kpi"><div class="lbl">Gastos</div><div class="val">${eur(GT, 0)}</div>${impAll.length ? `<div class="small muted">${eur(sumV(impAll), 0)} son imprevistos</div>` : ''}${cmp(GT, rG('media'), 'tu media', false)}</div>
-        <div class="kpi"><div class="lbl">Ahorro</div><div class="val ${A < 0 ? 'neg' : 'pos'}">${eur(A, 0)}</div><div class="small muted">${I > 0 ? `${fmt((A / I) * 100, 0)} % de lo que entra` : 'ingresos − gastos'}</div>${cmp(A, rA('media'), 'tu media', true)}</div>
+        <div class="kpi"><div class="lbl">Ahorro</div><div class="val ${A < 0 ? 'neg' : 'pos'}">${eur(A, 0)}</div><div class="small muted">${I > 0 ? `${fmt((A / I) * 100, 0)} % de lo que entra` : 'ingresos − gastos'}${Math.abs(ajNet) >= 0.5 ? ` · aparte, ${eur(ajNet, 0)} de revalorizaciones y descuadres` : ''}</div>${cmp(A, rA('media'), 'tu media', true)}</div>
         <div class="kpi"><div class="lbl">De ello, invertido</div><div class="val">${eur(inv, 0)}</div><div class="small muted">${A > 0 ? `${fmt((inv / A) * 100, 0)} % de tu ahorro` : 'dinero nuevo a inversión'}</div></div>
       </div>
       <div class="ggrid">
