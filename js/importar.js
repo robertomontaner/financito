@@ -206,7 +206,7 @@ export function rowsFromTable(table, map) {
 // ficheros: texto con la codificación correcta, o Excel con SheetJS
 let xlsxLib = null;
 export const loadXLSX = () => (xlsxLib ??= new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload = () => res(window.XLSX); s.onerror = () => { xlsxLib = null; rej(new Error('No se pudo cargar el lector de Excel (¿sin conexión?)')); }; document.head.appendChild(s); }));
-async function readFile(file) {
+export async function readFile(file) {
   const buf = await file.arrayBuffer(); const b = new Uint8Array(buf.slice(0, 8));
   const isZip = b[0] === 0x50 && b[1] === 0x4b; const isOle = b[0] === 0xd0 && b[1] === 0xcf;
   if (isZip || isOle || /\.(xlsx|xls|ods)$/i.test(file.name)) {

@@ -710,3 +710,12 @@ p .tip-i { margin: 0 2px; cursor: default; }
 #offline-bar .pb-in { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; background: #e8edf3; color: #2c3e55; border: 1px dashed #8fa3bd; border-radius: 12px; padding: 8px 10px; font-size: 13.5px; }
 @media (prefers-color-scheme: dark) { #offline-bar .pb-in { background: #1f2a38; color: #c5d3e6; border-color: #4b5f7a; } }
 @media print { #offline-bar { display: none !important; } }
+
+/* inversiones desde el extracto */
+.ix-list { display: grid; gap: 8px; }
+.ix-pos { border: 1px solid var(--line); border-radius: 11px; background: var(--surface); padding: 10px 12px; }
+.ix-pos.off { opacity: .7; }
+.ix-pos input[type=checkbox] { width: 20px; height: 20px; margin-top: 2px; flex: none; accent-color: var(--accent); }
+.ix-falta { margin-top: 8px; padding: 8px 10px; border-radius: 9px; background: #fbefd5; color: #6b4a10; }
+.ix-falta input, .ix-falta select { min-width: 0; }
+@media (prefers-color-scheme: dark) { .ix-falta { background: #3a2f17; color: #e9c27a; } }

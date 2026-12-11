@@ -5,7 +5,8 @@ import { initCalc, viewCalc } from './calc.js';
 import {
   Libro, TABLES, CLASES, uid, round2, num, truthy, todayISO, ym, addMonths, eur, fmt, MESES, mesLargo, normDate, cuadroPrestamo, participacion, pad, kindOf, KIND_LABEL, CTA, CTA_DEF, displayGroup, nextCode, lastDay, monthsBetween,
 } from './model.js';
-import { initImport, viewImportar, abrirImportar, loadXLSX, reglasImp, reglasTxt, aprendido } from './importar.js';
+import { initImport, viewImportar, abrirImportar, loadXLSX, reglasImp, reglasTxt, aprendido, readFile, parseCSV } from './importar.js';
+import { operacionesDeTabla, posiciones, cruzar, filaInversion, BROKERS } from './invext.js';
 
 // ---------------- estado y utilidades de UI ----------------
 const S = { store: null, libro: null, loading: false, mes: ym(todayISO()), year: Number(todayISO().slice(0, 4)), informe: 'libro', periodo: 'mes', apuntar: 'gasto', diario: { q: '', mes: '', cuenta: '', n: 80 } };
@@ -694,7 +695,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 59; // la misma que CACHE en sw.js
+const VERSION = 60; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
@@ -2295,7 +2296,7 @@ function viewInversiones() {
     <div class="card inv-sum"><div class="inv-tots">${tot(tA, 'Abiertas · latente', `${eur(tA.v0, 0)} → ${eur(tA.v1, 0)}`)}${tot(tC, 'Cerradas · realizado', `${tC.n} vendida${tC.n === 1 ? '' : 's'}`)}${tot(tT, 'Total de todo', `${eur(tT.v0, 0)} invertidos en total`)}</div></div>
     <div class="row between" style="margin:14px 0 10px;gap:8px;flex-wrap:wrap">
       <div class="seg mini">${[['abiertas', `Abiertas (${abiertas.length})`], ['cerradas', `Cerradas (${cerradas.length})`], ['todas', 'Todas']].map(([k, l]) => `<button data-it="${k}" class="${S.invTab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <button class="btn primary sm" id="invnew">+ Nueva inversión</button></div>
+      <div class="row" style="gap:6px"><label class="btn sm" for="invfile">⇪ Desde un extracto</label><input type="file" id="invfile" hidden accept=".csv,.txt,.xls,.xlsx"><button class="btn primary sm" id="invnew">+ Nueva inversión</button></div></div>
     <div class="inv-grid">${list.map((x) => `<div class="card inv-card ${x.cerrada ? 'closed' : ''}" data-inv="${esc(x.id)}">
         <div class="row between" style="gap:8px"><div class="row" style="gap:10px;min-width:0"><span class="pk-ic">${INV_EMOJI[x.tipo] || '💼'}</span><div style="min-width:0"><div class="t inv-name">${esc(x.nombre)}</div><div class="small muted">${esc((INV_TIPOS.find(([k]) => k === x.tipo) || [, 'Inversión'])[1])}${x.cuenta ? ` · ${esc(L.nombre(x.cuenta))}` : ''}</div></div></div>
           <span class="chip ${x.cerrada ? '' : 'ok'}">${x.cerrada ? 'vendida' : 'abierta'}</span></div>
@@ -2308,12 +2309,81 @@ function viewInversiones() {
       <p><strong>Beneficio</strong> = valor (o venta) − lo invertido. <strong>Rentabilidad</strong> = beneficio ÷ invertido.</p>
       <p><strong>Anualizada</strong> (geométrica, CAGR) = (valor ÷ invertido)<sup>365 / días</sup> − 1: lo que habría rendido cada año a interés compuesto. Con menos de un año exagera, tómala con cuidado.</p>
       <p><strong>TIR</strong> de los totales: la rentabilidad anual que pondera cuánto dinero y cuánto tiempo estuvo en cada inversión.</p>
+      <p><strong>Desde un extracto</strong>: con el CSV de Trade Republic o los movimientos de la cuenta de MyInvestor se juntan las compras y ventas de cada valor. Si vendes una parte, sale la parte proporcional de lo invertido (coste medio). Con varias compras, la fecha de entrada es la media ponderada por importe. Los dividendos van en las notas. Volver a subir un extracto no duplica: te propone actualizar.</p>
       <p class="muted">Este seguimiento va aparte de la contabilidad. Para que el balance refleje el valor de tus inversiones, usa Informes → Bancos (cierre de saldos) con tu cuenta de inversión.</p></div></details>`;
   $$('[data-it]').forEach((b) => { b.onclick = () => { S.invTab = b.dataset.it; viewInversiones(); }; });
   $('#invnew').onclick = () => editInversion();
+  $('#invfile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) invDesdeExtracto(f).catch(fail); };
   $$('[data-inv]').forEach((c) => { c.onclick = (e) => { if (e.target.closest('button')) return; editInversion(c.dataset.inv); }; });
   $$('[data-upd]').forEach((b) => { b.onclick = () => invQuick(b.dataset.upd, 'upd'); });
   $$('[data-close]').forEach((b) => { b.onclick = () => invQuick(b.dataset.close, 'close'); });
+}
+// ---------- inversiones desde el extracto del bróker (Trade Republic, MyInvestor) ----------
+// Lee compras, ventas y dividendos, los junta por valor y propone las posiciones. Solo escribe en la pestaña Inversiones: la contabilidad no se toca.
+async function invDesdeExtracto(file) {
+  const f = await readFile(file); const table = f.kind === 'table' ? f.table : parseCSV(f.text);
+  const { broker, ops } = operacionesDeTabla(table);
+  if (!ops.length) { toast('No encuentro compras ni ventas en ese archivo. Vale el CSV de Trade Republic y los movimientos de la cuenta de MyInvestor.', 6000); return; }
+  const L = S.libro; const palabra = norm(BROKERS[broker] || '').split(' ')[0];
+  const ctas = L.cuentas.filter((c) => isMoney(c) && c.activa !== 0 && c.activa !== '0');
+  const st = { broker, ops, cuenta: (ctas.find((c) => L.isInv(c.codigo) && norm(c.nombre).includes(palabra)) || ctas.find((c) => norm(c.nombre).includes(palabra)) || {}).codigo || '', sel: {}, man: {} };
+  const pinta = () => {
+    const pos = cruzar(L.db.Inversiones, posiciones(st.ops, broker));
+    pos.forEach((p) => { st.sel[p.origen] ??= !p.previa && !p.soloDiv; });
+    pos.forEach((p) => { if (p.faltan && p.previa) st.man[p.origen] ??= { v0: p.previa.importe_inicial, t0: p.previa.fecha_inicio }; });
+    const fecha = (iso) => (iso ? `${shortDate(iso)} ${iso.slice(0, 4)}` : '—');
+    const dudosos = st.ops.map((o, i) => ({ o, i })).filter((x) => x.o.dudoso);
+    const item = (p) => {
+      if (p.soloDiv) return `<div class="ix-pos off"><div class="t">${esc(p.nombre)}</div><div class="small muted">Solo hay dividendos (${eur(p.dividendos)}): no se crea nada.</div></div>`;
+      const m = st.man[p.origen] || {}; const v0 = p.faltan ? num(m.v0) : p.importe_inicial; const v1 = p.cerrada ? p.importe_final : p.valor_actual;
+      const benef = v0 && v1 !== '' ? round2(v1 - v0) : null;
+      return `<div class="ix-pos"><label class="row" style="gap:10px;align-items:flex-start;cursor:pointer"><input type="checkbox" data-ixsel="${esc(p.origen)}" ${st.sel[p.origen] ? 'checked' : ''}>
+        <div class="grow" style="min-width:0"><div class="t">${INV_EMOJI[p.tipo] || '💼'} ${esc(p.nombre)} <span class="chip ${p.cerrada ? '' : 'ok'}">${p.cerrada ? 'vendida' : 'abierta'}</span>${p.previa ? ' <span class="chip warn">ya la tienes: se actualizará</span>' : ''}</div>
+          <div class="small">${p.cerrada
+    ? `${p.faltan ? 'Vendida' : `Invertido ${eur(p.importe_inicial)} (${fecha(p.fecha_inicio)}) → vendida`} por <strong>${eur(p.importe_final)}</strong> el ${fecha(p.fecha_fin)}`
+    : `Invertido <strong>${eur(p.importe_inicial)}</strong> (${fecha(p.fecha_inicio)})${p.valor_actual !== '' ? ` · valía ${eur(p.valor_actual)} al precio de tu última operación (${fecha(p.fecha_valor)})` : ' · sin valor actual: ponlo luego con «Actualizar valor»'}`}${benef !== null && p.cerrada ? ` · <span class="${cls(benef)}">${benef > 0 ? '+' : ''}${eur(benef)}</span>` : ''}</div>
+          ${p.dividendos ? `<div class="small muted">Dividendos netos cobrados: ${eur(p.dividendos)} (van en las notas, no en el beneficio)</div>` : ''}
+          ${p.previa ? `<div class="small muted">Ahora tienes: invertido ${eur(num(p.previa.importe_inicial))}${p.previa.fecha_fin ? ` → vendida por ${eur(num(p.previa.importe_final))}` : ''}</div>` : ''}</div></label>
+        ${p.faltan ? `<div class="ix-falta"><div class="small">⚠️ En el extracto no están todas las compras (${p.costeConocido ? `faltan las de ${fmt(p.faltan, 4)} títulos; las que sí salen suman ${eur(p.costeConocido)}` : 'son anteriores a él'}). Dime cuánto invertiste en total y cuándo:</div>
+          <div class="row" style="gap:8px;margin-top:6px"><input type="number" step="0.01" inputmode="decimal" placeholder="Invertido €" data-ixv0="${esc(p.origen)}" value="${esc(m.v0 ?? '')}"><input type="date" data-ixt0="${esc(p.origen)}" value="${esc(m.t0 ?? p.fecha_inicio ?? '')}"></div></div>` : ''}</div>`;
+    };
+    const n = pos.filter((p) => st.sel[p.origen] && !p.soloDiv).length;
+    openModal(`<h2>Inversiones desde el extracto</h2>
+      <p class="small muted" style="margin-top:-6px">${esc(BROKERS[broker])} · ${st.ops.length} operaciones (compras, ventas y dividendos). Marca las que quieras; no se toca tu contabilidad, solo la sección Inversiones.</p>
+      <label class="small muted" for="ixcta">Dónde están (opcional)</label><select id="ixcta" style="margin-bottom:10px"><option value="">Sin cuenta</option>${ctas.map((c) => `<option value="${esc(c.codigo)}" ${String(c.codigo) === String(st.cuenta) ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>
+      ${dudosos.length ? `<div class="ix-falta" style="margin-bottom:10px"><div class="small">${esc(BROKERS[broker])} no dice si lo que entra es una venta o un dividendo. Lo he supuesto por el importe; corrígelo si no es así:</div>
+        ${dudosos.map(({ o, i }) => `<div class="row between" style="gap:8px;margin-top:6px"><span class="small">${fecha(o.fecha)} · ${esc(o.nombre)} · ${eur(o.importe)}</span><select data-ixtipo="${i}" style="width:auto"><option value="venta" ${o.tipo === 'venta' ? 'selected' : ''}>Venta</option><option value="dividendo" ${o.tipo === 'dividendo' ? 'selected' : ''}>Dividendo</option></select></div>`).join('')}</div>` : ''}
+      <div class="ix-list">${pos.map(item).join('')}</div>
+      <div class="actions"><button class="btn" id="ixno">Cancelar</button><button class="btn primary" id="ixok" ${n ? '' : 'disabled'}>Añadir ${n || ''}</button></div>`, (root) => {
+      $('#ixno', root).onclick = closeModal;
+      $('#ixcta', root).onchange = (e) => { st.cuenta = e.target.value; };
+      $$('[data-ixsel]', root).forEach((c) => { c.onchange = () => { st.sel[c.dataset.ixsel] = c.checked; pinta(); }; });
+      $$('[data-ixtipo]', root).forEach((s2) => { s2.onchange = () => { st.ops[+s2.dataset.ixtipo].tipo = s2.value; pinta(); }; });
+      $$('[data-ixv0]', root).forEach((i) => { i.onchange = () => { (st.man[i.dataset.ixv0] ??= {}).v0 = i.value; }; });
+      $$('[data-ixt0]', root).forEach((i) => { i.onchange = () => { (st.man[i.dataset.ixt0] ??= {}).t0 = i.value; }; });
+      $('#ixok', root).onclick = async () => {
+        try {
+          const add = []; const upd = [];
+          for (const p of pos.filter((x) => st.sel[x.origen] && !x.soloDiv)) {
+            const q = { ...p };
+            if (p.faltan) {
+              const m = st.man[p.origen] || {}; const t0 = m.t0 ?? p.fecha_inicio;
+              if (!(num(m.v0) > 0) || !t0) throw new Error(`Falta cuánto invertiste y cuándo en ${p.nombre} (o desmárcala)`);
+              if (t0 > p.fecha_fin) throw new Error(`En ${p.nombre}, la fecha de entrada no puede ser posterior a la venta`);
+              q.importe_inicial = round2(num(m.v0)); q.fecha_inicio = t0;
+            }
+            if (p.previa) upd.push(filaInversion(q)); else add.push(filaInversion(q, { id: uid(), cuenta: st.cuenta }));
+          }
+          $('#ixok', root).disabled = true;
+          if (upd.length) await S.store.update('Inversiones', upd);
+          if (add.length) await S.store.add('Inversiones', add);
+          closeModal(); await reload(); S.invTab = 'todas'; render();
+          toast(`${add.length ? `${add.length} añadida${add.length === 1 ? '' : 's'}` : ''}${add.length && upd.length ? ' y ' : ''}${upd.length ? `${upd.length} actualizada${upd.length === 1 ? '' : 's'}` : ''}`, 4000);
+        } catch (e) { fail(e); const b = $('#ixok'); if (b) b.disabled = false; }
+      };
+    });
+  };
+  pinta();
 }
 function invRow(id) { return (S.libro.db.Inversiones || []).find((x) => String(x.id) === String(id)); }
 function editInversion(id) {
