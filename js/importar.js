@@ -662,7 +662,7 @@ function pasoClasificar(box, esc) {
       const r = rows.find((x) => x.i === Number(b.dataset.cat)); const out = r.importe < 0;
       C.openPicker({
         title: `${out ? '¿En qué se gastó' : '¿Qué es'} «${r.concepto.slice(0, 40)}»?`, selected: r.cat, createKind: out ? 'gasto' : 'ingreso',
-        filter: (c) => c.codigo !== banco && (out ? (C.isGasto(c) || C.isPayer(c)) : (C.isIngreso(c) || C.isPayer(c) || C.isGasto(c))),
+        filter: (c) => c.codigo !== banco && (out ? (C.isGasto(c) || C.isPayer(c)) : (C.isIngreso(c) || C.isPayer(c) || C.isGasto(c) || c.codigo === '440')), // 440: te devuelven un gasto compartido
         onPick: (code) => {
           r.cat = code; r.src = ''; s.foco = r.i;
           const k2 = claveConcepto(r.corto || r.concepto); let extra = 0;

@@ -3,7 +3,7 @@
 export const TABLES = {
   Cuentas: ['codigo', 'nombre', 'tipo', 'grupo', 'orden', 'activa', 'notas'],
   Diario: ['id', 'asiento', 'fecha', 'concepto', 'debe', 'haber', 'importe', 'clase', 'origen', 'notas', 'creado', 'borrado', 'confirmado', 'conciliado'],
-  Recurrentes: ['id', 'nombre', 'dia', 'debe', 'haber', 'importe', 'clase', 'desde', 'hasta', 'activo'],
+  Recurrentes: ['id', 'nombre', 'dia', 'debe', 'haber', 'importe', 'clase', 'desde', 'hasta', 'activo', 'modo'],
   Activos: ['id', 'nombre', 'cuenta', 'fecha_alta', 'valor', 'vida_meses', 'residual', 'activo'],
   Prestamos: ['id', 'nombre', 'capital', 'interes_anual', 'plazo_meses', 'primera_cuota', 'cuenta_banco', 'cuenta_pasivo', 'cuenta_interes', 'activo', 'participacion'],
   Presupuesto: ['id', 'mes', 'cuenta', 'importe', 'borrado'],
@@ -523,6 +523,14 @@ export class Libro {
   porConfirmar(today = todayISO()) {
     return this.activeRows.filter((r) => /^(rec|pres):/.test(r.origen || '') && !truthy(r.confirmado) && r.fecha <= today).sort((a, b) => a.fecha.localeCompare(b.fecha));
   }
+  // al confirmar un automático en modo «confirmar»: el movimiento que lo pasa por el banco (pago o cobro)
+  liquidacion(r, fecha = todayISO()) {
+    const esPago = r.haber === CTA.pagar; const esCobro = r.debe === CTA.cobrar; if (!esPago && !esCobro) return null;
+    if (this.rows.some((x) => x.origen === `liq:${r.id}`)) return null;
+    const rc = (this.db.Recurrentes || []).find((x) => String(x.id) === String(r.origen || '').split(':')[1]);
+    const banco = String((rc && (esPago ? rc.haber : rc.debe)) || this.principal);
+    return { asiento: uid(), fecha, concepto: r.concepto, debe: esPago ? CTA.pagar : banco, haber: esPago ? banco : CTA.cobrar, importe: r.importe, clase: 'traspaso', origen: `liq:${r.id}`, confirmado: 1 };
+  }
   // si dos dispositivos generan a la vez el mismo automático, sobran copias: devuelve las que hay que borrar
   duplicadosAuto() {
     const seen = new Map(); const extra = [];
@@ -546,7 +554,13 @@ export class Libro {
         if (fecha > today) continue;
         const ov = this.recOverride(rc.id, m); const imp = ov === null ? num(rc.importe) : ov;
         if (!imp) continue; // saltado ese mes
-        push({ asiento: uid(), fecha, concepto: rc.nombre, debe: String(rc.debe), haber: String(rc.haber), importe: round2(imp), clase: rc.clase || 'corriente', origen: `rec:${rc.id}:${m}` });
+        // modo «confirmar»: el gasto o el ingreso cuenta ya en el mes, pero no toca el banco hasta que lo confirmas (queda en pendiente de pago o de cobro)
+        let debe = String(rc.debe); let haber = String(rc.haber);
+        if (rc.modo === 'confirmar') {
+          if (this.tipo(debe) === 'gasto' && this.kind(haber) === 'dinero') haber = CTA.pagar;
+          else if (this.tipo(haber) === 'ingreso' && this.kind(debe) === 'dinero') debe = CTA.cobrar;
+        }
+        push({ asiento: uid(), fecha, concepto: rc.nombre, debe, haber, importe: round2(imp), clase: rc.clase || 'corriente', origen: `rec:${rc.id}:${m}` });
       }
     }
 
@@ -602,8 +616,14 @@ export function cuadroPrestamo(p) {
 
 // ---------- vocabulario "humano" sobre el plan de cuentas ----------
 const DINERO = ['Tesorería', 'Inversiones', 'Bancos', 'Bancos y efectivo'];
+// Cuentas puente: lo devengado que aún no ha pasado por el banco y lo que te deben de gastos compartidos
+export const CTA = { cobrar: '431', pagar: '411', meDeben: '440' };
+export const CTA_DEF = {
+  431: { nombre: 'Pendiente de cobro', tipo: 'activo' }, 411: { nombre: 'Pendiente de pago', tipo: 'pasivo' }, 440: { nombre: 'Me deben (gastos compartidos)', tipo: 'activo' },
+};
 export function kindOf(c) {
   if (!c) return 'contable';
+  if (c.grupo === 'Pendientes' || CTA_DEF[c.codigo]) return 'contable';
   const t = c.tipo || guessTipo(c.codigo);
   if (t === 'gasto') return 'gasto';
   if (t === 'ingreso') return 'ingreso';
@@ -634,6 +654,7 @@ export function guessTipo(code) {
   if (c.startsWith('6')) return 'gasto';
   if (c.startsWith('7')) return 'ingreso';
   if (c.startsWith('1')) return c.startsWith('17') || c.startsWith('16') ? 'pasivo' : 'patrimonio';
+  if (c.startsWith('41')) return 'pasivo';
   if (c.startsWith('4')) return 'activo';
   if (c.startsWith('52')) return 'pasivo';
   return 'activo';

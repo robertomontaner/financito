@@ -1,8 +1,9 @@
 import { CONFIG } from './config.js';
 import { auth, AuthError, ConflictError, SheetsStore, LocalStore, PruebaStore } from './store.js';
 import { revisar, NIVEL } from './revision.js';
+import { initCalc, viewCalc } from './calc.js';
 import {
-  Libro, TABLES, CLASES, uid, round2, num, truthy, todayISO, ym, addMonths, eur, fmt, MESES, mesLargo, normDate, cuadroPrestamo, participacion, pad, kindOf, KIND_LABEL, displayGroup, nextCode, lastDay, monthsBetween,
+  Libro, TABLES, CLASES, uid, round2, num, truthy, todayISO, ym, addMonths, eur, fmt, MESES, mesLargo, normDate, cuadroPrestamo, participacion, pad, kindOf, KIND_LABEL, CTA, CTA_DEF, displayGroup, nextCode, lastDay, monthsBetween,
 } from './model.js';
 import { initImport, viewImportar, abrirImportar, loadXLSX } from './importar.js';
 
@@ -170,6 +171,11 @@ async function reload({ automations = false } = {}) {
   refreshBell(); pintarFranjaPrueba();
 }
 
+// crea las cuentas puente (pendiente de cobro / de pago / me deben) la primera vez que hacen falta
+async function asegurarCuentas(...codes) {
+  const faltan = codes.filter((c) => !S.libro.byCode[c]);
+  if (faltan.length) await S.store.add('Cuentas', faltan.map((c) => ({ codigo: c, nombre: CTA_DEF[c].nombre, tipo: CTA_DEF[c].tipo, grupo: 'Pendientes', orden: 900, activa: 1, notas: '' })));
+}
 async function setConfig(clave, valor) {
   // actualiza todas las filas con esa clave (si alguna vez se duplicó, así no quedan valores viejos)
   const rows = (S.libro.db.Config || []).filter((c) => c.clave === clave);
@@ -430,7 +436,7 @@ function refreshBell() { const b = $('#bell'); if (!b || !S.libro) return; notif
 function abrirConfirmar() {
   const L = S.libro; const list = L.porConfirmar(); const cierre = cierrePendiente();
   const li = (r) => `<li data-c="${esc(r.id)}"><span class="pk-ic">${emojiFor(L.byCode[L.tipo(r.debe) === 'gasto' ? r.debe : L.tipo(r.haber) === 'ingreso' ? r.haber : r.debe])}</span>
-    <div class="grow"><div class="t">${esc(r.concepto)}</div><div class="s">${esc(shortDate(r.fecha))} · ${esc(L.nombre(L.tipo(r.haber) === 'ingreso' ? r.debe : r.haber))}</div></div>
+    <div class="grow"><div class="t">${esc(r.concepto)}</div><div class="s">${esc(shortDate(r.fecha))} · ${r.haber === CTA.pagar ? 'pendiente de pago: al confirmar sale del banco' : r.debe === CTA.cobrar ? 'pendiente de cobro: al confirmar entra en el banco' : esc(L.nombre(L.tipo(r.haber) === 'ingreso' ? r.debe : r.haber))}</div></div>
     <div class="amount ${amountCls(r, L)}">${eur(r.importe)}</div>
     <div class="cf-btns"><button class="btn sm primary" data-ok="${esc(r.id)}" title="Sí, pasó así">✓</button><button class="btn sm" data-ed="${esc(r.id)}" title="Cambiar importe o fecha">✎</button><button class="btn sm" data-no="${esc(r.id)}" title="No pasó">✕</button></div></li>`;
   const cierreHtml = cierre ? `<div class="banner" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span>🏦 <strong>Cierre de saldos de ${esc(cierre.mes)}</strong><br><span class="small">Pon lo que dice cada banco a fin de mes y se corrige lo que se te olvidó apuntar.</span></span><button class="btn sm primary" id="gocierre2">Hacer</button></div>` : '';
@@ -447,13 +453,14 @@ function abrirConfirmar() {
     $('#verrep', m)?.addEventListener('click', async () => { try { await setConfig('reporte_visto', rep); await reload(); } catch (e) { console.warn(e); } closeModal(); S.informe = 'reporte'; S.mes = rep; S.year = Number(rep.slice(0, 4)); S.periodo = 'mes'; if (location.hash.startsWith('#/informes')) render(); else location.hash = '#/informes'; });
     const rowOf = (id) => L.rows.find((x) => String(x.id) === String(id));
     const save = async (rows) => { try { await S.store.update('Diario', rows); await reload(); closeModal(); render(); if (S.libro.porConfirmar().length) abrirConfirmar(); } catch (e) { fail(e); } };
-    $$('[data-ok]', m).forEach((b) => { b.onclick = () => save([{ ...rowOf(b.dataset.ok), confirmado: 1 }]); });
+    const liquidar = async (rs) => { const liq = rs.map((r) => L.liquidacion(r)).filter(Boolean).map((q) => ({ ...newEntry(q), origen: q.origen, confirmado: 1 })); if (liq.length) { await asegurarCuentas(CTA.cobrar, CTA.pagar); await S.store.add('Diario', liq); } };
+    $$('[data-ok]', m).forEach((b) => { b.onclick = async () => { const r = rowOf(b.dataset.ok); try { await liquidar([r]); } catch (e) { fail(e); return; } save([{ ...r, confirmado: 1 }]); }; });
     $$('[data-no]', m).forEach((b) => { b.onclick = () => save([{ ...rowOf(b.dataset.no), borrado: 1 }]); });
     $$('[data-ed]', m).forEach((b) => { b.onclick = () => { const r = rowOf(b.dataset.ed);
       formModal({ title: r.concepto, fields: [{ key: 'importe', label: 'Importe real €', type: 'number', required: true }, { key: 'fecha', label: 'Fecha real', type: 'date', required: true }],
         values: { importe: r.importe, fecha: r.fecha }, saveLabel: 'Guardar y confirmar',
         onSave: async (d) => { await S.store.update('Diario', [{ ...r, ...d, importe: round2(num(d.importe)), confirmado: 1 }]); await reload(); } }); }; });
-    $('#cfall', m)?.addEventListener('click', () => save(list.map((r) => ({ ...rowOf(r.id), confirmado: 1 }))));
+    $('#cfall', m)?.addEventListener('click', async () => { try { await liquidar(list.map((r) => rowOf(r.id))); } catch (e) { fail(e); return; } save(list.map((r) => ({ ...rowOf(r.id), confirmado: 1 }))); });
     const recRow = (id) => (L.db.Recordatorios || []).find((x) => String(x.id) === String(id));
     const saveRec = async (row) => { try { await S.store.update('Recordatorios', [row]); await reload(); closeModal(); render(); if (avisos()) abrirConfirmar(); } catch (e) { fail(e); } };
     $$('[data-rok]', m).forEach((b) => { b.onclick = () => { const r = recRow(b.dataset.rok); saveRec(r.repetir ? { ...r, fecha: siguienteFecha(normDate(r.fecha), r.repetir) } : { ...r, hecho: 1 }); }; });
@@ -488,16 +495,16 @@ new MutationObserver(colsLayout).observe(document.getElementById('view'), { chil
 DESK.addEventListener('change', () => render());
 
 // ---------------- router ----------------
-const ROUTES = { inicio: viewInicio, mes: viewMes, apuntar: viewApuntar, diario: viewDiario, informes: viewInformes, ajustes: viewAjustes, graficos: viewGraficos, inversiones: viewInversiones, importar: viewImportar };
+const ROUTES = { inicio: viewInicio, mes: viewMes, apuntar: viewApuntar, diario: viewDiario, informes: viewInformes, ajustes: viewAjustes, graficos: viewGraficos, inversiones: viewInversiones, importar: viewImportar, calc: viewCalc };
 function render() {
   if (!S.libro) return;
   const r = (location.hash.replace(/^#\/?/, '').split('/')[0]) || 'inicio';
   $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.r === r));
-  $('#title').textContent = { inicio: 'Financito', mes: 'Mes', apuntar: 'Apuntar', diario: 'Movimientos', informes: 'Informes', ajustes: 'Ajustes', graficos: 'Gráficos', inversiones: 'Inversiones', importar: 'Importar' }[r] || 'Financito';
+  $('#title').textContent = { inicio: 'Financito', mes: 'Mes', apuntar: 'Apuntar', diario: 'Movimientos', informes: 'Informes', ajustes: 'Ajustes', graficos: 'Gráficos', inversiones: 'Inversiones', importar: 'Importar', calc: 'Calculadoras' }[r] || 'Financito';
   pintarFranjaPrueba();
   $('#topbar-actions').innerHTML = `${S.store.kind === 'demo' ? '<span class="chip">demo</span>' : ''}${S.store.kind === 'prueba' ? '<span class="chip warn">pruebas</span>' : ''}<a href="#/inversiones" class="iconbtn ${r === 'inversiones' ? 'on' : ''}" aria-label="Inversiones" title="Inversiones"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></a><a href="#/graficos" class="iconbtn ${r === 'graficos' ? 'on' : ''}" aria-label="Gráficos" title="Gráficos"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></a><button class="iconbtn bell" id="bell" aria-label="Por confirmar" title="Automáticos por confirmar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>${(() => { const n = avisos(); return n ? `<span class="badge">${n}</span>` : ''; })()}</button><a href="#/ajustes" class="iconbtn ${r === 'ajustes' ? 'on' : ''}" aria-label="Ajustes" title="Ajustes"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="6" r="2"/><path d="M4 6h8M16 6h4"/><circle cx="8" cy="12" r="2"/><path d="M4 12h2M10 12h10"/><circle cx="17" cy="18" r="2"/><path d="M4 18h11M19 18h1"/></svg></a>`;
   $('#bell').onclick = abrirConfirmar;
-  view().classList.toggle('wide', ['graficos', 'informes', 'inversiones', 'importar'].includes(r));
+  view().classList.toggle('wide', ['graficos', 'informes', 'inversiones', 'importar', 'calc'].includes(r));
   view().classList.toggle('cols', ['inicio', 'mes', 'ajustes'].includes(r));
   (ROUTES[r] || viewInicio)();
   view().focus({ preventScroll: true });
@@ -590,6 +597,29 @@ function infRevision() {
   $$('[data-cz]', box).forEach((b) => { b.onclick = () => { S.informe = 'cuadre'; viewInformes(); }; });
 }
 
+// ---------------- PENDIENTES (tarjeta de Inicio): te deben, pendiente de cobro y de pago ----------------
+function pendientesHtml() {
+  const L = S.libro; if (!L.inicio) return '';
+  const md = round2(L.balanceToDate(CTA.meDeben)); const co = round2(L.balanceToDate(CTA.cobrar)); const pa = round2(-L.balanceToDate(CTA.pagar));
+  const li = [
+    Math.abs(md) >= 0.01 && `<li><span class="pk-ic">🤝</span><div class="grow"><div class="t">Te deben</div><div class="s">de gastos que pagaste tú y compartes</div></div><span class="amount">${eur(md)}</span><button class="btn sm primary" id="cobromd">Me lo han devuelto</button></li>`,
+    Math.abs(co) >= 0.01 && `<li class="tap" data-bell><span class="pk-ic">⏳</span><div class="grow"><div class="t">Pendiente de cobro</div><div class="s">ya cuenta como ingreso; entra en el banco al confirmarlo</div></div><span class="amount pos">${eur(co)}</span></li>`,
+    Math.abs(pa) >= 0.01 && `<li class="tap" data-bell><span class="pk-ic">⏳</span><div class="grow"><div class="t">Pendiente de pago</div><div class="s">ya cuenta como gasto; sale del banco al confirmarlo</div></div><span class="amount neg">${eur(pa)}</span></li>`,
+  ].filter(Boolean);
+  return li.length ? `<h2>Pendiente</h2><div class="card"><ul class="list">${li.join('')}</ul></div>` : '';
+}
+function cobrarMeDeben() {
+  const L = S.libro; const md = round2(L.balanceToDate(CTA.meDeben));
+  const movs = L.activeRows.filter((r) => r.debe === CTA.meDeben).sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 5);
+  formModal({
+    title: 'Me lo han devuelto', saveLabel: 'Apuntar cobro',
+    extra: `<p class="small muted" style="margin-top:-4px">Te deben ${eur(md)} en total. Lo último: ${movs.map((r) => `${esc(r.concepto.replace(' (parte que me deben)', ''))} ${eur(r.importe)}`).join(' · ') || '—'}. No es un ingreso: es dinero tuyo que vuelve.</p>`,
+    fields: [{ key: 'importe', label: 'Importe €', type: 'number', required: true }, { key: 'debe', label: 'Entra en', type: 'account', filter: isMoney, required: true }, { key: 'concepto', label: 'Concepto' }, { key: 'fecha', label: 'Fecha', type: 'date', required: true }],
+    values: { importe: md, debe: L.principal, concepto: 'Me devuelven su parte', fecha: todayISO() },
+    onSave: async (d) => { await S.store.add('Diario', [newEntry({ fecha: d.fecha, concepto: d.concepto || 'Me devuelven su parte', debe: d.debe, haber: CTA.meDeben, importe: round2(d.importe), clase: 'traspaso' })]); await reload(); },
+  });
+}
+
 // ---------------- SALUD FINANCIERA (tarjeta de Inicio) ----------------
 // Cada ratio con su semáforo y, al tocarlo, de dónde sale. Los umbrales son orientativos, no una norma.
 function saludHtml() {
@@ -606,6 +636,8 @@ function saludHtml() {
   if (!items.length) return '';
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
+
+const VERSION = 53; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
@@ -637,7 +669,9 @@ function viewInicio() {
 
     ${top.length ? `<h2>En qué se va este mes</h2><div class="card"><ul class="list">${top.map(([c, v]) => `<li><div class="grow"><div class="t">${esc(L.nombre(c))}</div><div class="bar"><span style="width:${Math.min(100, (v / (top[0][1] || 1)) * 100)}%"></span></div></div><div class="amount">${eur(v)}</div></li>`).join('')}</ul></div>` : ''}
 
+    ${pendientesHtml()}
     ${saludHtml()}
+    <a class="card tap calc-link" href="#/calc"><span class="pk-ic">🧮</span><div class="grow"><div class="t">Calculadoras</div><div class="s">¿Me lo puedo permitir? · anti-impulso · hipoteca · interés compuesto · libertad financiera</div></div><span>›</span></a>
 
     <h2>Tus cuentas</h2>
     ${L.inicio ? `<div class="card"><ul class="list">${tes.map((c) => { const s = L.balanceToDate(c.codigo); return `<li class="tap" data-cta="${esc(c.codigo)}"><div class="grow"><div class="t">${esc(c.nombre)}</div><div class="s">${esc(displayGroup(c))}</div>${c.notas ? `<div class="cta-nota">📝 ${esc(c.notas)}</div>` : ''}</div><div class="amount ${s < 0 ? 'neg' : ''}">${eur(s)}</div></li>`; }).join('') || '<li class="muted">Sin saldo en ninguna cuenta</li>'}</ul></div>`
@@ -647,6 +681,8 @@ function viewInicio() {
     <div class="card">${last.length ? `<ul class="list">${last.map((r) => rowItem(r)).join('')}</ul>` : '<div class="empty">Aún no hay movimientos. Pulsa <strong>+</strong> para apuntar el primero.</div>'}</div>
   `;
   $$('[data-inf]').forEach((a) => a.addEventListener('click', () => { S.informe = a.dataset.inf; }));
+  $('#cobromd')?.addEventListener('click', cobrarMeDeben);
+  $$('[data-bell]').forEach((x) => { x.onclick = abrirConfirmar; });
   $$('[data-ajgo]').forEach((a) => a.addEventListener('click', () => { S.ajTab = a.dataset.ajgo; S.ajSec = null; LS.set('aj_tab', S.ajTab); }));
   $$('[data-cta]').forEach((li) => { li.onclick = () => { S.diario = { ...S.diario, cuenta: li.dataset.cta, mes: '', q: '' }; location.hash = '#/diario'; }; });
   $('#goap')?.addEventListener('click', apertura);
@@ -706,7 +742,10 @@ function viewApuntar() {
       <div class="quick" id="quick" style="margin-top:0">${gastosCorr.map((c) => `<button type="button" data-v="${esc(c.codigo)}" class="${c.codigo === defCat ? 'on' : ''}">${esc(c.nombre)}</button>`).join('')}</div>
       ${sel('debe', 'Categoría', isGasto, defCat, 'gasto')}
       ${sel('haber', 'Pagado con', isMoney, last('haber', firstTes))}
-      <div class="two">${fecha}<div class="field"><label class="lbl">&nbsp;</label><label class="check"><input type="checkbox" name="imprevisto"> Imprevisto</label></div></div>${notas}`;
+      <div class="two">${fecha}<div class="field"><label class="lbl">&nbsp;</label><label class="check"><input type="checkbox" name="imprevisto"> Imprevisto</label></div></div>
+      <details style="margin-bottom:12px" id="compbox"><summary class="small muted">¿Lo compartes? (te devolverán una parte)</summary>
+        <div class="row" style="gap:8px;margin-top:8px;align-items:flex-end"><div class="field grow" style="margin:0"><label class="lbl" for="f_dev">Me devolverán €</label><input type="text" inputmode="decimal" id="f_dev" name="devuelven" placeholder="0,00" autocomplete="off"></div><button type="button" class="btn sm" id="devmitad">La mitad</button></div>
+        <div class="hint" id="devhint">Como gasto cuenta solo tu parte. El resto queda en «Te deben» hasta que te lo devuelvan.</div></details>${notas}`;
   } else if (t === 'ingreso') {
     body = `${importe}${concepto('Nómina, comisión, venta…')}
       ${sel('haber', 'Tipo de ingreso', isIngreso, last('haber', L.accountsOf('ingreso')[0]?.codigo), 'ingreso')}
@@ -738,6 +777,7 @@ function viewApuntar() {
   $$('.seg button').forEach((b) => { b.onclick = () => { S.apuntar = b.dataset.t; viewApuntar(); }; });
   const form = $('#apunte');
   bindPickers(form);
+  $('#devmitad')?.addEventListener('click', () => { const v = round2(num(form.elements.importe.value) / 2); if (v) form.elements.devuelven.value = String(v).replace('.', ','); });
   // habituales: un toque rellena concepto, categoría, banco y el último importe (que queda seleccionado para cambiarlo)
   if (t === 'gasto' || t === 'ingreso') {
     const todos = habituales(t).filter((h) => !h.oculto); const hb = $('#habit');
@@ -768,17 +808,21 @@ function viewApuntar() {
     if (!importeV) { toast('Pon un importe'); f.importe.focus(); return; }
     if (f.debe.value === f.haber.value) { toast('Las dos cuentas no pueden ser la misma'); return; }
     const clase = t === 'gasto' ? (f.imprevisto.checked ? 'imprevisto' : 'corriente') : t === 'ingreso' ? 'ingreso' : t === 'traspaso' ? 'traspaso' : t === 'activo' ? 'patrimonial' : f.clase.value;
-    const row = newEntry({ fecha: f.fecha.value || todayISO(), concepto: f.concepto.value.trim(), debe: f.debe.value, haber: f.haber.value, importe: importeV, clase, notas: f.notas?.value.trim() || '' });
+    const dev = t === 'gasto' ? round2(num(f.devuelven?.value || 0)) : 0;
+    if (dev < 0 || dev >= importeV) { toast('Lo que te devuelven tiene que ser menos que el total'); return; }
+    const row = newEntry({ fecha: f.fecha.value || todayISO(), concepto: f.concepto.value.trim(), debe: f.debe.value, haber: f.haber.value, importe: round2(importeV - dev), clase, notas: f.notas?.value.trim() || '' });
+    const parte = dev ? { ...newEntry({ fecha: row.fecha, concepto: `${row.concepto || L.nombre(row.debe)} (parte que me deben)`, debe: CTA.meDeben, haber: row.haber, importe: dev, clase: 'traspaso', notas: `Pagué ${eur(importeV)} en total` }), asiento: row.asiento } : null;
     const btn = $('button[type=submit]', form); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
     try {
-      await S.store.add('Diario', [row]);
+      if (parte) await asegurarCuentas(CTA.meDeben);
+      await S.store.add('Diario', parte ? [row, parte] : [row]);
       if (t === 'activo' && f.amortizar.checked) {
         const vida = Math.round(num(f.vida.value) * 12);
         if (vida > 0) await S.store.add('Activos', [{ id: uid(), nombre: row.concepto || L.nombre(row.debe), cuenta: row.debe, fecha_alta: row.fecha, valor: importeV, vida_meses: vida, residual: num(f.residual.value), activo: 1 }]);
       }
       LS.set(`last_${t}_debe`, row.debe); LS.set(`last_${t}_haber`, row.haber);
       await reload({ automations: t === 'activo' });
-      toastUndo(`Apuntado: ${row.concepto || L.nombre(row.debe)} · ${eur(importeV)}`, async () => { const x = S.libro.rows.find((o) => String(o.id) === String(row.id)); if (x) await S.store.update('Diario', [{ ...x, borrado: 1 }]); }, 6000);
+      toastUndo(`Apuntado: ${row.concepto || L.nombre(row.debe)} · ${eur(importeV)}${dev ? ` (tu parte ${eur(importeV - dev)})` : ''}`, async () => { const xs = S.libro.rows.filter((o) => String(o.asiento) === String(row.asiento)); if (xs.length) await S.store.update('Diario', xs.map((x) => ({ ...x, borrado: 1 }))); }, 6000);
       viewApuntar();
     } catch (err) { btn.disabled = false; btn.textContent = 'Guardar'; fail(err); }
   };
@@ -2406,7 +2450,7 @@ function viewAjustes() {
       ${S.store.kind === 'demo' ? '<button class="btn block" id="resetdemo">Reiniciar datos de ejemplo</button>' : ''}
       <button class="btn block danger" id="logout">${S.store.kind === 'demo' ? 'Salir del modo demo' : 'Cerrar sesión'}</button>
     </div>
-    <p class="small muted center" style="margin-top:18px">${S.store.kind === 'demo' ? 'Modo demo · datos solo en este navegador' : S.store.kind === 'prueba' ? 'Modo pruebas · copia en este navegador' : 'Datos en tu Google Sheets'} · ${L.activeRows.length} movimientos</p>`;
+    <p class="small muted center" style="margin-top:18px">${S.store.kind === 'demo' ? 'Modo demo · datos solo en este navegador' : S.store.kind === 'prueba' ? 'Modo pruebas · copia en este navegador' : 'Datos en tu Google Sheets'} · ${L.activeRows.length} movimientos · versión ${VERSION}</p>`;
   }
 
   view().innerHTML = tabs + body;
@@ -2476,11 +2520,13 @@ function editRecurrente(id) {
         ${pickerField('debe', T.debe[0], T.debe[1], st.debe, { createKind: T.debe[2] })}
         <div class="two"><div class="field"><label class="lbl" for="r_desde">Desde</label><input type="month" id="r_desde" name="desde" value="${esc(st.desde)}"></div>
         <div class="field"><label class="lbl" for="r_hasta">Hasta (opcional)</label><input type="month" id="r_hasta" name="hasta" value="${esc(st.hasta)}"></div></div>
+        ${st.tipo === 'traspaso' ? '' : `<div class="field"><label class="lbl" for="r_modo">${st.tipo === 'ingreso' ? '¿Cuándo entra en el banco?' : '¿Cuándo sale del banco?'}</label><select id="r_modo" name="modo"><option value="">El día que toca (recibos domiciliados, nómina)</option><option value="confirmar" ${st.modo === 'confirmar' ? 'selected' : ''}>Cuando lo confirme en la campanita</option></select>
+          <div class="hint">Con «cuando lo confirme», ${st.tipo === 'ingreso' ? 'el ingreso' : 'el gasto'} cuenta ya en el mes, pero queda como «${st.tipo === 'ingreso' ? 'pendiente de cobro' : 'pendiente de pago'}» y no mueve el saldo del banco hasta que le das al ✓.</div></div>`}
         <div class="field"><label class="check"><input type="checkbox" name="activo" ${truthy(st.activo) ? 'checked' : ''}> Activa</label></div>
         <div class="actions">${r ? '<button type="button" class="btn danger" data-del>Borrar</button>' : ''}<button type="button" class="btn" data-cancel>Cancelar</button><button class="btn primary" type="submit">Guardar</button></div>
       </form>`;
     const form = $('form', m);
-    const sync = () => { const f = form.elements; Object.assign(st, { nombre: f.nombre.value, importe: f.importe.value, dia: f.dia.value, desde: f.desde.value, hasta: f.hasta.value, activo: f.activo.checked ? 1 : 0, haber: f.haber.value, debe: f.debe.value }); };
+    const sync = () => { const f = form.elements; Object.assign(st, { nombre: f.nombre.value, importe: f.importe.value, dia: f.dia.value, desde: f.desde.value, hasta: f.hasta.value, activo: f.activo.checked ? 1 : 0, haber: f.haber.value, debe: f.debe.value, modo: f.modo ? f.modo.value : '' }); };
     bindPickers(m);
     form.elements.debe.addEventListener('change', () => { if (!form.elements.nombre.value.trim()) form.elements.nombre.value = L.nombre(form.elements.debe.value); });
     $$('[data-tipo]', m).forEach((b) => { b.onclick = () => { sync(); st.tipo = b.dataset.tipo; draw(m); }; });
@@ -2490,9 +2536,10 @@ function editRecurrente(id) {
       e.preventDefault(); sync();
       if (!st.nombre.trim() || !num(st.importe) || !st.haber || !st.debe || !st.desde) { toast('Rellena nombre, importe, las dos cuentas y desde cuándo'); return; }
       if (st.haber === st.debe) { toast('Las dos cuentas no pueden ser la misma'); return; }
-      const row = { ...(r || { id: uid() }), nombre: st.nombre.trim(), importe: round2(num(st.importe)), dia: Math.min(31, Math.max(1, Math.round(num(st.dia)) || 1)), haber: st.haber, debe: st.debe, clase: T.clase, desde: st.desde, hasta: st.hasta, activo: st.activo };
+      const row = { ...(r || { id: uid() }), nombre: st.nombre.trim(), importe: round2(num(st.importe)), dia: Math.min(31, Math.max(1, Math.round(num(st.dia)) || 1)), haber: st.haber, debe: st.debe, clase: T.clase, desde: st.desde, hasta: st.hasta, activo: st.activo, modo: st.tipo === 'traspaso' ? '' : (st.modo || '') };
       const btn = $('button[type=submit]', form); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
       try {
+        if (row.modo === 'confirmar') await asegurarCuentas(CTA.cobrar, CTA.pagar);
         if (r) await S.store.update('Recurrentes', [row]); else await S.store.add('Recurrentes', [row]);
         await reload({ automations: true }); closeModal(); render(); if (S.autoMsg) toast(S.autoMsg, 4000);
       } catch (err) { btn.disabled = false; btn.textContent = 'Guardar'; fail(err); }
@@ -2634,12 +2681,18 @@ async function copiaSeguridad(tipo) {
 // ---------------- service worker ----------------
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   const hadSW = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {});
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => {
+    r.update();
+    // si dejas la app abierta días, también mira si hay versión nueva al volver a ella y cada hora
+    const mirar = () => r.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) mirar(); }); setInterval(mirar, 3600e3);
+  }).catch(() => {});
   // cuando se instala una versión nueva de la app, recarga una vez para usarla
   let reloaded = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSW && !reloaded) { reloaded = true; location.reload(); } });
 }
 
+initCalc({ S, $, $$, esc, view });
 initImport({
   S, $, $$, esc, toast, fail, view, render, reload, setConfig, openPicker, emojiFor, newEntry, entrarPrueba,
   isGasto, isIngreso, isMoney, isPayer, isUsable: (c) => !!c && c.activa !== 0 && c.activa !== '0',

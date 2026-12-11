@@ -30,7 +30,8 @@ Cómo está montada:
 | `js/app.js` | Toda la interfaz (≈2000 líneas, por secciones; ver mapa abajo) |
 | `js/importar.js` | Importadores (ruta `#/importar`): extractos bancarios y asistente «con Claude». Recibe las utilidades de app.js con `initImport(ctx)`; ver sección abajo |
 | `css/app.css` | Estilos con tokens en `:root` y modo oscuro por `prefers-color-scheme`. Incluye los estilos de impresión del reporte |
-| `sw.js` | Service worker: red primero con `cache: 'no-cache'` y caché de respaldo. **Sube el número de `CACHE` (`financito-vN`) en cada cambio publicado** |
+| `js/revision.js`, `js/calc.js` | Motor de la revisión de errores y calculadoras |
+| `sw.js` | Service worker: red primero con `cache: 'no-cache'` y caché de respaldo. **Sube el número de `CACHE` (`financito-vN`) y `VERSION` en app.js en cada cambio publicado** |
 
 ### Mapa de `js/app.js`
 
@@ -105,6 +106,10 @@ Las líneas son aproximadas. Busca por el nombre de la función.
 - **Habituales en Apuntar** (`habituales(tipo)`, `gestionarHabituales`; gasto e ingreso): se aprenden del historial manual de 6 meses agrupando por `conceptoKey|debe|haber` (≥ 2 veces), puntuando por recencia y por el mismo día de la semana. Un toque rellena concepto, categoría, banco y el último importe (seleccionado para cambiarlo). Al escribir el concepto salen los «Parecidos». Fijar/ocultar en Config `fav_fijos` / `fav_ocultos` (claves, una por línea).
 - **Salud financiera** (`Libro.salud()`, `saludHtml` en Inicio): tasa de ahorro, colchón (líquido ÷ gasto medio), gastos fijos ÷ ingresos, deuda ÷ activo, libertad financiera (4 % de lo invertido ÷ gasto anual) y variación del patrimonio, sobre los últimos meses completos (hasta 12), sin 659/759/663/763. Semáforo orientativo y explicación al tocar.
 - **Informe del mes en la campanita** (`reportePendiente`): desde el día 1 avisa de que el reporte del mes anterior está listo, hasta que se abre (Config `reporte_visto`).
+- **Gastos compartidos** (cuenta puente `CTA.meDeben` = 440): en Apuntar → gasto, «¿Lo compartes?» con «Me devolverán €» (y «La mitad»). Se guardan dos filas con el mismo `asiento`: el gasto por tu parte y 440 ← banco (clase traspaso) por lo que te deben. Inicio enseña «Te deben X» (`pendientesHtml`) con «Me lo han devuelto» (`cobrarMeDeben`: banco ← 440). En el importador, 440 se puede elegir como contrapartida de un cobro.
+- **Automáticos «cuando lo confirme»** (`Recurrentes.modo = 'confirmar'`, solo gasto e ingreso; por defecto vacío = como siempre): `Libro.pendientes` genera el devengo contra `CTA.pagar` (411, pasivo) o `CTA.cobrar` (431, activo) en vez del banco. Al dar ✓ en la campanita, `Libro.liquidacion(r)` crea el pago/cobro real con fecha de hoy (`origen liq:<id>`, clase traspaso) contra el banco de la automatización. Las tres cuentas puente son `kindOf = 'contable'` (grupo «Pendientes»; no salen en listas, cierres ni colchón) y se crean solas con `asegurarCuentas`.
+- **Calculadoras** (`js/calc.js`, ruta `#/calc`, enlace en Inicio): ¿Me lo puedo permitir? (sobre de la categoría, ahorro y tasa del mes, colchón, días de ahorro), filtro anti-compra impulsiva (puntuación /100, índice de impulso /5, espera y comparación recomendadas según precio; basada en una hoja del usuario), amortizar hipoteca (cuota frente a plazo, frente a invertir), interés compuesto y libertad financiera. No escriben en la hoja; recuerdan lo tecleado en localStorage `calc`.
+- **Versión:** `VERSION` en app.js (igual que `CACHE`) sale al pie de Ajustes → Datos. El service worker busca versión nueva al cargar, al volver a la app y cada hora.
 - **Campanita** (`abrirConfirmar`, `Libro.porConfirmar`): los movimientos generados por recurrentes y préstamos quedan pendientes (`Diario.confirmado` vacío) hasta que el usuario los confirma, edita o descarta. `Libro.duplicadosAuto` borra copias si dos dispositivos generan el mismo automático. La campanita también pide cada mes el cierre de saldos del mes anterior (`cierrePendiente`: no hay fila en `Saldos` con fecha ≥ fin del mes anterior) hasta que se haga en Informes → Bancos.
 
 ### Importar (`js/importar.js`)
