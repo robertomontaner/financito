@@ -693,3 +693,4 @@ p .tip-i { margin: 0 2px; cursor: default; }
 .cbars span { flex: 1; background: color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 3px 3px 0 0; display: flex; align-items: flex-end; min-width: 2px; }
 .cbars i { display: block; width: 100%; background: var(--accent); border-radius: 0 0 0 0; }
 .calc .kpi .val { font-size: 18px; }
+.wf-aparte { margin: 12px 0 0; padding-top: 10px; border-top: 1px dashed var(--line); }

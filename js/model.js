@@ -191,7 +191,7 @@ export class Libro {
 
   // PyG por columnas arbitrarias: cols = [{ label, from: 'AAAA-MM', to: 'AAAA-MM' }]
   pygCols(cols) {
-    const val = {}; const imp = cols.map(() => 0);
+    const val = {}; const imp = cols.map(() => 0); const ajInv = cols.map(() => 0); const ajDesc = cols.map(() => 0);
     for (const r of this.activeRows) {
       const m = ym(r.fecha);
       const idx = cols.map((c, i) => (m >= c.from && m <= c.to ? i : -1)).filter((i) => i >= 0);
@@ -199,6 +199,7 @@ export class Libro {
       for (const [code, side] of [[r.debe, 'd'], [r.haber, 'h']]) {
         const t = this.tipo(code);
         if (t !== 'gasto' && t !== 'ingreso') continue;
+        if (esAj(code)) { for (const i of idx) (AJ_REV.has(code) ? ajInv : ajDesc)[i] += (side === 'h' ? 1 : -1) * r.importe; continue; }
         const sign = t === 'gasto' ? (side === 'd' ? 1 : -1) : (side === 'h' ? 1 : -1);
         const key = t === 'gasto' && r.clase === 'imprevisto' ? `imp:${code}` : code;
         val[key] ??= cols.map(() => 0);
@@ -213,7 +214,9 @@ export class Libro {
     const ingresos = build('ingreso'); const gastos = build('gasto');
     const sum = (list) => cols.map((_, i) => round2(list.reduce((s, r) => s + r.values[i], 0)));
     const ti = sum(ingresos); const tg = sum(gastos);
-    return { cols, ingresos, gastos, totalIngresos: ti, totalGastos: tg, resultado: ti.map((v, i) => round2(v - tg[i])), imprevistos: imp.map(round2) };
+    const resultado = ti.map((v, i) => round2(v - tg[i]));
+    return { cols, ingresos, gastos, totalIngresos: ti, totalGastos: tg, resultado, imprevistos: imp.map(round2),
+      ajustes: { inv: ajInv.map(round2), desc: ajDesc.map(round2) }, resultadoTotal: resultado.map((v, i) => round2(v + ajInv[i] + ajDesc[i])) };
   }
 
   // bloque de la PyG: ingresos | fijos | variables | imprevistos | financieros
@@ -328,7 +331,8 @@ export class Libro {
   // Destino del resultado entre dos fechas (ISO, inclusivas). Para cada apunte, la parte que toca
   // cuentas de balance suma +importe si va al debe y −importe si va al haber. La suma de todo
   // es exactamente ingresos − gastos (las dos partes de cada asiento se compensan).
-  aplicacion(from, to) {
+  // por defecto, sin revalorizaciones ni descuadres: así suma lo mismo que el ahorro (ingresos − gastos). Con `rev`, las revalorizaciones sí entran
+  aplicacion(from, to, { rev = false } = {}) {
     const G = { inversion: 0, fondo: 0, bancos: 0, bienes: 0, deudas: 0, otros: 0 };
     const det = {};
     const grupo = (c) => {
@@ -344,6 +348,7 @@ export class Libro {
     };
     for (const r of this.activeRows) {
       if (r.fecha < from || r.fecha > to || r.clase === 'apertura') continue; // la apertura no es ahorro
+      if (AJ_DESC.has(r.debe) || AJ_DESC.has(r.haber) || (!rev && (AJ_REV.has(r.debe) || AJ_REV.has(r.haber)))) continue;
       for (const [c, sg] of [[r.debe, 1], [r.haber, -1]]) {
         const g = grupo(String(c)); if (!g) continue;
         G[g] += sg * r.importe; det[c] = (det[c] || 0) + sg * r.importe;
@@ -388,11 +393,13 @@ export class Libro {
     const rowsYear = this.activeRows.filter((r) => r.fecha.startsWith(String(year)));
     const val = {}; // code -> month -> v
     const imprev = Object.fromEntries(months.map((m) => [m, 0]));
+    const ajInv = Object.fromEntries(months.map((m) => [m, 0])); const ajDesc = Object.fromEntries(months.map((m) => [m, 0]));
     for (const r of rowsYear) {
       const m = ym(r.fecha);
       for (const [code, side] of [[r.debe, 'd'], [r.haber, 'h']]) {
         const t = this.tipo(code);
         if (t !== 'gasto' && t !== 'ingreso') continue;
+        if (esAj(code)) { (AJ_REV.has(code) ? ajInv : ajDesc)[m] += (side === 'h' ? 1 : -1) * r.importe; continue; }
         if (soloCorriente && (r.clase === 'imprevisto' || r.clase === 'amortizacion')) continue;
         const sign = t === 'gasto' ? (side === 'd' ? 1 : -1) : (side === 'h' ? 1 : -1);
         val[code] ??= Object.fromEntries(months.map((mm) => [mm, 0]));
@@ -413,11 +420,18 @@ export class Libro {
       months, ingresos, gastos,
       totalIngresos: ti, totalGastos: tg, resultado: res,
       imprevistos: months.map((m) => round2(imprev[m])),
+      ajustes: { inv: months.map((m) => round2(ajInv[m])), desc: months.map((m) => round2(ajDesc[m])) },
       totals: { ingresos: tot(ti), gastos: tot(tg), resultado: tot(res), imprevistos: tot(Object.values(imprev)) },
     };
   }
 
   // resultado (ingresos - gastos) acumulado hasta fin de mes
+  // parte del resultado acumulado que viene de revalorizaciones y descuadres
+  ajustesAcumulados(month) {
+    let s = 0;
+    for (const c of [...AJ_REV, ...AJ_DESC]) { const t = this.tipo(c); if (t === 'ingreso') s += this.balanceAt(c, month); if (t === 'gasto') s -= this.balanceAt(c, month); }
+    return round2(s);
+  }
   resultadoAcumulado(month) {
     let s = 0;
     for (const c of this.allCodes()) {
@@ -447,7 +461,7 @@ export class Libro {
   // Ratios sobre los últimos meses completos (hasta 12) y la foto de hoy. Las revalorizaciones y los descuadres no cuentan.
   // ingresos y gastos «de verdad» de un mes: sin revalorizaciones de inversiones (663/763) ni descuadres del cierre (659/759)
   realMes(m) {
-    const AJ = new Set(['659', '759', '663', '763']); let ing = 0; let gas = 0;
+    const AJ = { has: esAj }; let ing = 0; let gas = 0;
     for (const r of this.activeRows) {
       if (ym(r.fecha) !== m) continue;
       for (const [code, side] of [[r.debe, 'd'], [r.haber, 'h']]) {
@@ -459,7 +473,7 @@ export class Libro {
     return { ing: round2(ing), gas: round2(gas) };
   }
   salud(hoy = todayISO()) {
-    const mes = ym(hoy); const AJ = new Set(['659', '759', '663', '763']);
+    const mes = ym(hoy); const AJ = { has: esAj };
     const meses = Array.from({ length: 12 }, (_, i) => addMonths(mes, -(i + 1)));
     const por = Object.fromEntries(meses.map((m) => [m, { ing: 0, gas: 0, fij: 0 }]));
     for (const r of this.activeRows) {
@@ -495,7 +509,7 @@ export class Libro {
     const out = {}; let total = 0;
     for (const r of this.activeRows) {
       if (ym(r.fecha) !== month) continue;
-      if (r.clase === 'amortizacion') continue;
+      if (r.clase === 'amortizacion' || r.clase === 'ajuste' || esAj(r.debe) || esAj(r.haber)) continue; // ni revalorizaciones ni descuadres
       if (!incluirImprevistos && r.clase === 'imprevisto') continue;
       if (this.tipo(r.debe) === 'gasto') { out[r.debe] = (out[r.debe] || 0) + r.importe; total += r.importe; }
       if (this.tipo(r.haber) === 'gasto') { out[r.haber] = (out[r.haber] || 0) - r.importe; total -= r.importe; }
@@ -504,7 +518,7 @@ export class Libro {
   }
   ingresoMes(month) {
     let s = 0;
-    for (const c of this.allCodes()) if (this.tipo(c) === 'ingreso') s += this.monthNet(c, month);
+    for (const c of this.allCodes()) if (this.tipo(c) === 'ingreso' && !esAj(c)) s += this.monthNet(c, month);
     return round2(s);
   }
 
@@ -629,6 +643,10 @@ export function cuadroPrestamo(p) {
 
 // ---------- vocabulario "humano" sobre el plan de cuentas ----------
 const DINERO = ['Tesorería', 'Inversiones', 'Bancos', 'Bancos y efectivo'];
+// Lo que cambia tu patrimonio sin ser cosa tuya: revalorizaciones de inversiones y descuadres del cierre.
+// No cuentan como ingreso ni gasto en ningún total; se enseñan aparte, después del resultado.
+export const AJ_REV = new Set(['663', '763']); export const AJ_DESC = new Set(['659', '759']);
+const esAj = (c) => AJ_REV.has(c) || AJ_DESC.has(c);
 // Cuentas puente: lo devengado que aún no ha pasado por el banco y lo que te deben de gastos compartidos
 export const CTA = { cobrar: '431', pagar: '411', meDeben: '440' };
 export const CTA_DEF = {

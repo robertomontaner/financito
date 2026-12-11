@@ -495,12 +495,12 @@ new MutationObserver(colsLayout).observe(document.getElementById('view'), { chil
 DESK.addEventListener('change', () => render());
 
 // ---------------- router ----------------
-const ROUTES = { inicio: viewInicio, mes: viewMes, apuntar: viewApuntar, diario: viewDiario, informes: viewInformes, ajustes: viewAjustes, graficos: viewGraficos, inversiones: viewInversiones, importar: viewImportar, calc: viewCalc };
+const ROUTES = { inicio: viewInicio, mes: viewMes, apuntar: viewApuntar, diario: viewDiario, informes: viewInformes, ajustes: viewAjustes, graficos: viewGraficos, inversiones: viewInversiones, importar: viewImportar, calc: viewCalc, revision: viewRevision };
 function render() {
   if (!S.libro) return;
   const r = (location.hash.replace(/^#\/?/, '').split('/')[0]) || 'inicio';
   $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.r === r));
-  $('#title').textContent = { inicio: 'Financito', mes: 'Mes', apuntar: 'Apuntar', diario: 'Movimientos', informes: 'Informes', ajustes: 'Ajustes', graficos: 'Gráficos', inversiones: 'Inversiones', importar: 'Importar', calc: 'Calculadoras' }[r] || 'Financito';
+  $('#title').textContent = { inicio: 'Financito', mes: 'Mes', apuntar: 'Apuntar', diario: 'Movimientos', informes: 'Informes', ajustes: 'Ajustes', graficos: 'Gráficos', inversiones: 'Inversiones', importar: 'Importar', calc: 'Calculadoras', revision: 'Revisión' }[r] || 'Financito';
   pintarFranjaPrueba();
   $('#topbar-actions').innerHTML = `${S.store.kind === 'demo' ? '<span class="chip">demo</span>' : ''}${S.store.kind === 'prueba' ? '<span class="chip warn">pruebas</span>' : ''}<a href="#/inversiones" class="iconbtn ${r === 'inversiones' ? 'on' : ''}" aria-label="Inversiones" title="Inversiones"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></a><a href="#/graficos" class="iconbtn ${r === 'graficos' ? 'on' : ''}" aria-label="Gráficos" title="Gráficos"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></a><button class="iconbtn bell" id="bell" aria-label="Por confirmar" title="Automáticos por confirmar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>${(() => { const n = avisos(); return n ? `<span class="badge">${n}</span>` : ''; })()}</button><a href="#/ajustes" class="iconbtn ${r === 'ajustes' ? 'on' : ''}" aria-label="Ajustes" title="Ajustes"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="6" r="2"/><path d="M4 6h8M16 6h4"/><circle cx="8" cy="12" r="2"/><path d="M4 12h2M10 12h10"/><circle cx="17" cy="18" r="2"/><path d="M4 18h11M19 18h1"/></svg></a>`;
   $('#bell').onclick = abrirConfirmar;
@@ -569,6 +569,12 @@ async function aplicarPrueba() {
 // ---------------- REVISIÓN (Informes → Revisión) ----------------
 const revOk = () => new Set(String(S.libro.config.revision_ok || '').split('\n').filter(Boolean));
 function hallazgos() { const ok = revOk(); const all = revisar(S.libro); return { all, vivos: all.filter((h) => !ok.has(h.key)), ok: all.filter((h) => ok.has(h.key)) }; }
+function viewRevision() {
+  view().innerHTML = `<div class="aj-back"><a class="btn sm" href="#/ajustes" id="revback">‹ Ajustes</a></div><h1>Revisión de errores</h1>
+    <p class="small muted" style="margin-top:-6px">Busco cosas que suelen ser errores: duplicados, movimientos a mano que ya genera una automatización, automatizaciones repetidas o con cuentas cerradas, cuentas que no existen, bancos en negativo, importes o fechas imposibles y descuadres grandes. Lo que esté bien, márcalo como «no es un error» y no vuelve a salir.</p><div id="inf"></div>`;
+  $('#revback').onclick = () => { S.ajTab = 'datos'; LS.set('aj_tab', 'datos'); };
+  infRevision();
+}
 function infRevision() {
   const L = S.libro; const box = $('#inf'); const { vivos, ok } = hallazgos();
   const f = S.revFiltro || 'todo';
@@ -594,7 +600,7 @@ function infRevision() {
   $$('[data-del]', box).forEach((b) => { b.onclick = async () => { const r = byId.get(b.dataset.del); if (!r || !confirm(`¿Borrar «${r.concepto}» (${eur(r.importe)}, ${r.fecha})?`)) return; try { await updateRows('Diario', [{ ...r, borrado: 1 }]); infRevision(); toastUndo(`Borrado: ${r.concepto || 'movimiento'}`, () => S.store.update('Diario', [r])); } catch (e) { fail(e); } }; });
   $$('[data-rec]', box).forEach((b) => { b.onclick = () => editRecurrente(b.dataset.rec); });
   $$('[data-conf]', box).forEach((b) => { b.onclick = abrirConfirmar; });
-  $$('[data-cz]', box).forEach((b) => { b.onclick = () => { S.informe = 'cuadre'; viewInformes(); }; });
+  $$('[data-cz]', box).forEach((b) => { b.onclick = () => { S.informe = 'cuadre'; location.hash = '#/informes'; }; });
 }
 
 // ---------------- PENDIENTES (tarjeta de Inicio): te deben, pendiente de cobro y de pago ----------------
@@ -637,7 +643,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 54; // la misma que CACHE en sw.js
+const VERSION = 55; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
@@ -654,7 +660,7 @@ function viewInicio() {
   view().innerHTML = `
     ${S.autoMsg ? `<div class="banner">⚙ ${esc(S.autoMsg)}</div>` : ''}
     ${S.store.kind === 'demo' ? '<div class="banner warn">Estás en modo demo: los datos son de ejemplo y solo se guardan en este navegador.</div>' : ''}
-    ${(() => { const v = hallazgos().vivos.filter((h) => h.nivel !== 'info'); const e = v.filter((h) => h.nivel === 'error').length; return v.length ? `<a class="banner ${e ? 'warn' : ''}" href="#/informes" data-inf="revision" style="display:block;text-decoration:none">🩺 La revisión ha encontrado ${e ? `${e} error${e > 1 ? 'es' : ''}${v.length > e ? ` y ${v.length - e} cosa${v.length - e > 1 ? 's' : ''} para revisar` : ''}` : `${v.length} cosa${v.length > 1 ? 's' : ''} para revisar`} →</a>` : ''; })()}
+    ${(() => { const v = hallazgos().vivos.filter((h) => h.nivel !== 'info'); const e = v.filter((h) => h.nivel === 'error').length; return v.length ? `<a class="banner ${e ? 'warn' : ''}" href="#/revision" style="display:block;text-decoration:none">🩺 La revisión ha encontrado ${e ? `${e} error${e > 1 ? 'es' : ''}${v.length > e ? ` y ${v.length - e} cosa${v.length - e > 1 ? 's' : ''} para revisar` : ''}` : `${v.length} cosa${v.length > 1 ? 's' : ''} para revisar`} →</a>` : ''; })()}
     ${(() => { const u = L.config.ultima_copia; const d = u ? Math.round((Date.parse(todayISO()) - Date.parse(u)) / 864e5) : null; if (S.store.kind === 'demo' || L.activeRows.length < 30 || (d !== null && d <= 30)) return ''; return `<a class="banner" href="#/ajustes" data-ajgo="datos" style="display:block;text-decoration:none">💾 ${d === null ? 'Aún no has hecho ninguna copia de seguridad' : `Hace ${d} días de tu última copia de seguridad`}: hazla en un toque →</a>`; })()}
     <h1 style="text-transform:capitalize">${esc(mesLargo(mes))}</h1>
     ${(() => { const P = L.planMes(mes); if (P.previo) return ''; if (!P.hasPlan && L.fuentePlan(mes)) return `<a class="banner" href="#/mes" style="display:block;text-decoration:none">📝 Prepara el plan de ${esc(MESES_LARGOS_MES(mes))}: copia el del mes anterior y ajústalo →</a>`; return P.pendientes.length ? `<a class="banner" href="#/mes" style="display:block;text-decoration:none">📬 Reparto de ${esc(MESES_LARGOS_MES(mes))} pendiente: ${P.pendientes.length} traspaso${P.pendientes.length > 1 ? 's' : ''} por ${eur(P.pendientes.reduce((s2, l) => s2 + l.plan, 0), 0)} →</a>` : ''; })()}
@@ -1140,14 +1146,13 @@ function viewDiario() {
 }
 
 // ---------------- INFORMES ----------------
-const INFORMES = [['libro', 'Libro diario'], ['mayor', 'Libro mayor'], ['pyg', 'PyG'], ['balance', 'Balance'], ['cuadre', 'Bancos'], ['revision', 'Revisión'], ['reporte', 'Reporte']];
+const INFORMES = [['libro', 'Libro diario'], ['mayor', 'Libro mayor'], ['pyg', 'PyG'], ['balance', 'Balance'], ['cuadre', 'Bancos'], ['reporte', 'Reporte']];
 const INF_HELP = {
   libro: ['Libro diario', 'Todos los asientos en orden de fecha. Cada uno dice qué cuenta recibe (debe) y cuál entrega (haber). Debe y haber siempre suman lo mismo.'],
   mayor: ['Libro mayor', 'Los mismos asientos, pero ordenados por cuenta: cada cuenta es una «T» con el debe a la izquierda y el haber a la derecha. Cada movimiento aparece dos veces: en el debe de una cuenta y en el haber de otra. Toca un apunte para ver sus dos mitades iluminadas.'],
   pyg: ['PyG · ¿cuánto ahorro?', 'Solo cuentas de gasto (6) e ingreso (7). Ingresos − gastos = ahorro. Los traspasos y el reparto no aparecen: solo mueven dinero entre tus cuentas.'],
   balance: ['Balance · ¿cuánto tengo?', 'Lo que tienes (bancos, inversiones, bienes) y lo que debes, a final de mes. Sube cada mes lo que ahorras.'],
   reporte: ['Reporte mensual', 'Un resumen ejecutivo del mes en dos páginas: ahorro, gastos frente a tu media, plan, balance y evolución. Para imprimir o guardar como PDF.'],
-  revision: ['Revisión de errores', 'Busco cosas que suelen ser errores: duplicados, movimientos apuntados a mano que ya genera una automatización, automatizaciones repetidas o que usan cuentas cerradas, cuentas que no existen, bancos que se quedan en negativo, importes o fechas imposibles y descuadres grandes. Lo que esté bien lo marcas como «no es un error» y no vuelve a salir.'],
   cuadre: ['Cierre de saldos', 'Escribes lo que dice cada banco y Financito apunta una corrección donde no cuadre (céntimos, gastos olvidados).'],
 };
 function viewInformes() {
@@ -1159,7 +1164,7 @@ function viewInformes() {
       <p class="small muted">La pestaña <strong>Mes</strong> es la de caja: el reparto solo pasa dinero de ${esc(S.libro.principal ? S.libro.nombre(S.libro.principal) : 'tu cuenta principal')} a otras cuentas (traspasos), así que cambia el balance de cada cuenta pero no la PyG.</p></details>
     <div id="inf" style="margin-top:12px"></div>`;
   $$('.seg button[data-i]').forEach((b) => { b.onclick = () => { S.informe = b.dataset.i; viewInformes(); }; });
-  ({ libro: infLibro, mayor: infMayor, pyg: infPyG, balance: infBalance, cuadre: infCuadre, revision: infRevision, reporte: infReporte })[S.informe]();
+  ({ libro: infLibro, mayor: infMayor, pyg: infPyG, balance: infBalance, cuadre: infCuadre, reporte: infReporte })[INFORMES.some(([k]) => k === S.informe) ? S.informe : (S.informe = 'pyg')]();
 }
 
 // rango del periodo elegido
@@ -1405,10 +1410,14 @@ function infPyG() {
       <tr class="sub"><td>Total gastos</td>${cellsOf(p.totalGastos)}</tr>
       <tr class="tot"><td>Ahorro (resultado)</td>${cellsOf(p.resultado, cellNeg, false)}</tr>
       <tr class="dim"><td>Ahorro sin imprevistos</td>${cellsOf(p.resultado.map((v, i) => v + p.imprevistos[i]), cellNeg, false)}</tr>
+      ${[...p.ajustes.inv, ...p.ajustes.desc].some((v) => Math.abs(v) > 0.004) ? `<tr class="sec"><td colspan="${n + 1}">Aparte: no es cosa tuya</td></tr>
+      ${p.ajustes.inv.some((v) => Math.abs(v) > 0.004) ? `<tr class="dim tap" data-acc="663"><td>± Variación de inversiones</td>${cellsOf(p.ajustes.inv, cellNeg, false)}</tr>` : ''}
+      ${p.ajustes.desc.some((v) => Math.abs(v) > 0.004) ? `<tr class="dim tap" data-acc="659"><td>± Descuadres del cierre</td>${cellsOf(p.ajustes.desc, cellNeg, false)}</tr>` : ''}
+      <tr class="dim"><td>= Cambio total de tu patrimonio</td>${cellsOf(p.resultadoTotal, cellNeg, false)}</tr>` : ''}
     </table></div>
     ${aplicacionHtml(isMes ? `${S.mes}-01` : `${S.year}-01-01`, isMes ? `${S.mes}-31` : `${S.year}-12-31`, isMes ? `en ${mesLargo(S.mes)}` : `en ${S.year}`)}
     ${isMes ? `<div class="kpis" style="margin-top:12px"><div class="kpi"><div class="lbl">Ahorro de ${esc(mesLargo(S.mes))}</div><div class="val ${cls(p.resultado[0])}">${eur(p.resultado[0], 0)}</div><div class="sub">ingresos − gastos</div></div><div class="kpi"><div class="lbl">Ingresos</div><div class="val">${eur(p.totalIngresos[0], 0)}</div></div><div class="kpi"><div class="lbl">Gastos</div><div class="val">${eur(p.totalGastos[0], 0)}</div><div class="sub">${p.imprevistos[0] ? `${eur(p.imprevistos[0], 0)} imprevistos` : 'sin imprevistos'}</div></div></div>` : ''}
-    <p class="small muted">Toca una línea para ver sus movimientos. Los traspasos entre tus cuentas y las compras de bienes (piso, coche…) no aparecen aquí porque no son ni ingreso ni gasto.</p>`;
+    <p class="small muted">Toca una línea para ver sus movimientos. Los traspasos entre tus cuentas y las compras de bienes (piso, coche…) no aparecen aquí porque no son ni ingreso ni gasto. Lo que suben o bajan tus inversiones y los descuadres del cierre van aparte, debajo del ahorro: cambian tu patrimonio, pero no dicen nada de cómo has llevado el mes.</p>`;
   goAccount($('#inf')); crosshair($('#inf'));
 }
 
@@ -1460,7 +1469,7 @@ function balanceSheetHtml(b) {
   const COL = { 'Bancos y efectivo': v.s[0], Inversiones: v.s[2], Bienes: v.s[3] };
   const A = act.map(([g, val, l], i) => [g, val, COL[g] || v.s[[4, 6, 7][i % 3]], l]);
   // patrimonio neto: lo que pusiste al empezar + lo que has ahorrado desde entonces
-  const pnDet = [...b.pn.filter((x) => Math.abs(x.saldo) > 0.5).map((x) => ({ code: x.code, nombre: x.nombre, saldo: x.saldo })), ...(Math.abs(b.resultado) > 0.5 ? [{ code: '', nombre: 'Ahorro acumulado (resultados)', saldo: b.resultado }] : [])];
+  const pnDet = [...b.pn.filter((x) => Math.abs(x.saldo) > 0.5).map((x) => ({ code: x.code, nombre: x.nombre, saldo: x.saldo })), ...(() => { const aj = L.ajustesAcumulados(b.month); const ah = round2(b.resultado - aj); return [...(Math.abs(ah) > 0.5 ? [{ code: '', nombre: 'Ahorro acumulado (ingresos − gastos)', saldo: ah }] : []), ...(Math.abs(aj) > 0.5 ? [{ code: '', nombre: 'Variación de inversiones y descuadres', saldo: aj }] : [])]; })()];
   const P = [...pas.map(([g, val, l]) => [g, val, v.s[1], l]), ['Patrimonio neto', pn, v.s[6], pnDet]];
   const tot = Math.max(b.totalActivo, b.totalPasivo + Math.max(pn, 0), 1);
   const blocks = (items) => items.filter(([, val]) => val > 0).map(([g, val, col]) => `<div class="bs-blk" style="flex-grow:${val};background:${col}" title="${esc(g)}: ${eur(val, 0)}"><span>${val / tot > 0.12 ? `${esc(g)}<b>${eur(val, 0)}</b>` : ''}</span></div>`).join('');
@@ -1729,13 +1738,13 @@ async function viewGraficos() {
   if (!lupa) {
     // ===================== PANORAMA =====================
     const I = sumV(cur.ingresos); const GT = sumV(gastosAll); const A = round2(I - GT);
-    const inv = L.invertido(from, to); const apl = L.aplicacion(from, to);
+    const inv = L.invertido(from, to); const apl = L.aplicacion(from, to, { rev: !!g.rev });
     const blq = Object.fromEntries(BLQ_DEF.map(([k]) => [k, round2(gastosAll.filter((x) => x.bloque === k).reduce((s, x) => s + x.v, 0))]));
     const refs = gRefs(from, to, (a, b) => { const m = gMovsReal(a, b); return { I: sumV(m.ingresos), G: sumV(m.gastos) }; });
     const rI = (k) => (refs[k] ? refs[k].I : null); const rG = (k) => (refs[k] ? refs[k].G : null); const rA = (k) => (refs[k] ? refs[k].I - refs[k].G : null);
     const v = vizMode(); const COL = Object.fromEntries(BLQ_DEF.map(([k, , ci]) => [k, v.s[ci]]));
     // cascada: barras flotantes sobre una misma escala
-    const R = round2(A + ajNet); const lo = Math.min(0, A, R); const hi = Math.max(I, GT, R, 1); const span = hi - lo; const pos = (x) => ((x - lo) / span) * 100;
+    const R = A; const lo = Math.min(0, A); const hi = Math.max(I, GT, 1); const span = hi - lo; const pos = (x) => ((x - lo) / span) * 100;
     let run = I;
     const wfRow = (label, val, a, b, color, attr = '', sub = '', strong = false) => `<button class="wf-row ${strong ? 'strong' : ''} ${attr ? '' : 'static'}" ${attr}><span class="wf-l">${label}${sub ? `<small>${sub}</small>` : ''}</span><span class="wf-track"><span class="wf-bar" style="left:${pos(Math.min(a, b))}%;width:${Math.max(0.8, Math.abs(pos(b) - pos(a)))}%;background:${color}"></span></span><span class="wf-v">${val}</span></button>`;
     let wf = wfRow('Ingresos', eur(I, 0), 0, I, v.s[5], 'data-goto="ging"', '', true);
@@ -1745,13 +1754,10 @@ async function viewGraficos() {
       run -= blq[k];
     }
     wf += wfRow(`= ${A >= 0 ? 'Ahorro' : 'Te has comido ahorro'}`, eur(A, 0), 0, A, A >= 0 ? v.s[2] : 'var(--neg)', '', I > 0 ? `${fmt((A / I) * 100, 0)} % de lo que entra` : '', true);
-    if (Math.abs(ajNet) >= 0.5) {
-      if (Math.abs(revNet) >= 0.5) wf += wfRow(`${revNet >= 0 ? '+' : '−'} Variación de inversiones`, eur(revNet, 0), A, A + revNet, 'var(--muted)', '', 'lo que ha movido el mercado');
-      if (Math.abs(descNet) >= 0.5) wf += wfRow(`${descNet >= 0 ? '+' : '−'} Descuadres`, eur(descNet, 0), A + revNet, R, 'var(--line)', '', 'lo que no se apuntó (cierre de saldos)');
-      wf += wfRow('= Resultado total', eur(R, 0), 0, R, R >= 0 ? v.s[2] : 'var(--neg)', '', 'lo que de verdad ha cambiado tu dinero', true);
-    }
+    // revalorizaciones y descuadres: fuera de la cascada, en una nota aparte al final
+    const ajHtml = Math.abs(ajNet) >= 0.5 ? `<p class="small muted wf-aparte">Aparte, sin contar en nada de lo anterior: ${[Math.abs(revNet) >= 0.5 ? `tus inversiones han ${revNet >= 0 ? 'subido' : 'bajado'} <strong>${eur(Math.abs(revNet), 0)}</strong> de valor` : '', Math.abs(descNet) >= 0.5 ? `descuadres del cierre por <strong>${eur(descNet, 0)}</strong>` : ''].filter(Boolean).join(' y ')}. Con todo, tu patrimonio ha cambiado ${eur(round2(A + ajNet), 0)}.</p>` : '';
     const aplRows = APL_DEF.filter(([k]) => Math.abs(apl[k]) >= 0.5);
-    const aplHtml = aplRows.length ? `<div class="wf-split"><div class="small muted" style="margin-bottom:4px">${R >= 0 ? `Y ${Math.abs(ajNet) >= 0.5 ? 'ese resultado' : 'ese ahorro'} está en:` : 'Y ha salido de:'}</div>${aplRows.map(([k, l]) => `<div class="wf-apl"><span>${esc(l)}</span><span class="wf-apl-bar"><span style="width:${Math.min(100, (Math.abs(apl[k]) / Math.max(...aplRows.map(([kk]) => Math.abs(apl[kk])))) * 100)}%"></span></span><strong class="${apl[k] < 0 ? 'neg' : ''}">${eur(apl[k], 0)}</strong></div>`).join('')}<div class="small muted" style="margin-top:4px">Suma ${eur(apl.total, 0)} = ${Math.abs(ajNet) >= 0.5 ? 'el resultado total' : 'el ahorro'} de arriba.</div></div>` : '';
+    const aplHtml = aplRows.length ? `<div class="wf-split"><div class="small muted" style="margin-bottom:4px">${R >= 0 ? 'Y ese ahorro está en:' : 'Y ha salido de:'}</div>${aplRows.map(([k, l]) => `<div class="wf-apl"><span>${esc(l)}</span><span class="wf-apl-bar"><span style="width:${Math.min(100, (Math.abs(apl[k]) / Math.max(...aplRows.map(([kk]) => Math.abs(apl[kk])))) * 100)}%"></span></span><strong class="${apl[k] < 0 ? 'neg' : ''}">${eur(apl[k], 0)}</strong></div>`).join('')}<div class="small muted" style="margin-top:4px">Suma ${eur(apl.total, 0)} = ${Math.abs(ajNet) >= 0.5 ? 'el resultado total' : 'el ahorro'} de arriba.</div></div>` : '';
 
     const gWhere = g.blq ? gastos.filter((x) => x.bloque === g.blq) : gastos;
     const porCat = Object.entries(groupSum(gWhere, 'code')).filter(([, x]) => x > 0.004).sort((a, b) => b[1] - a[1]);
@@ -1774,7 +1780,7 @@ async function viewGraficos() {
       </div>
       <div class="ggrid">
         <div class="card span2"><div class="row between"><h3>Cómo se reparte lo que entra</h3><span class="small muted">toca un tramo para ver su detalle</span></div>
-          <div class="wf">${wf}</div>${aplHtml}</div>
+          <div class="wf">${wf}</div>${aplHtml}${ajHtml}</div>
         <div class="card span2"><div class="row between"><h3>Entra y sale</h3><span class="small muted">por mes</span></div><div class="chartbox"><canvas id="g1"></canvas></div>
           <p class="small muted" style="margin-bottom:0">Los gastos van apilados con los mismos colores de arriba.${mesesES.length > mesesRango ? ' Los meses en claro quedan fuera del periodo elegido; salen para que tengas contexto.' : ''}</p></div>
         <div class="card" id="gwhere"><div class="row between"><h3>En qué se va${g.blq ? ` · ${esc(blqName[g.blq])}` : ''}</h3>${g.blq ? '<button class="gchip sm on" data-blq="' + esc(g.blq) + '">✕ todos</button>' : ''}</div>
@@ -1919,6 +1925,7 @@ async function infReporte() {
   if (sube) notas.push(`<strong>${esc(sube.nombre)}</strong> está un ${fmt(pct(sube.v, sube.med), 0)} % por encima de tu media (${eur(sube.v, 0)} frente a ${eur(sube.med, 0)}).`);
   const baja = cats.filter((c) => c.med > 20 && c.v < c.med * 0.8).sort((a, b) => (a.v - a.med) - (b.v - b.med))[0];
   if (baja) notas.push(`<strong>${esc(baja.nombre)}</strong> baja un ${fmt(Math.abs(pct(baja.v, baja.med)), 0)} % respecto a tu media.`);
+  if (Math.abs(p.ajustes.inv[0]) > 0.5) notas.push(`Aparte del ahorro, el valor de tus inversiones ha ${p.ajustes.inv[0] >= 0 ? 'subido' : 'bajado'} <strong>${eur(Math.abs(p.ajustes.inv[0]), 0)}</strong> (no cuenta como ingreso ni gasto).`);
   if (imp) notas.push(`Imprevistos: <strong>${eur(imp, 0)}</strong>${fondo !== null ? `; en tu fondo quedan ${eur(fondo, 0)}${impMed ? ` (≈ ${fmt(fondo / impMed, 0)} meses de imprevistos medios)` : ''}` : ''}.`);
   const pasados = pres.filter((x) => x.real > x.asignado);
   if (pres.length) notas.push(pasados.length ? `Límites superados: ${pasados.map((x) => `<strong>${esc(x.nombre)}</strong> (${eur(x.real - x.asignado, 0)} de más)`).join(', ')}.` : `Has respetado los ${pres.length} límites por categoría.`);
@@ -2484,7 +2491,7 @@ function viewAjustes() {
   $('#exp')?.addEventListener('click', () => copiaSeguridad('json'));
   $('#bkxlsx')?.addEventListener('click', () => copiaSeguridad('xlsx'));
   $('#bkdrive')?.addEventListener('click', () => copiaSeguridad('drive'));
-  $('#gorev2')?.addEventListener('click', () => { S.informe = 'revision'; location.hash = '#/informes'; });
+  $('#gorev2')?.addEventListener('click', () => { location.hash = '#/revision'; });
   $('#prueba')?.addEventListener('click', entrarPrueba);
   $('#resetdemo')?.addEventListener('click', async () => { if (!confirm('¿Reiniciar los datos de ejemplo?')) return; S.store.reset(); await reload({ automations: true }); render(); });
   $('#logout')?.addEventListener('click', () => {

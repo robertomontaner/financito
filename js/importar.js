@@ -486,7 +486,7 @@ function pasoExtracto(box, esc) {
     box.innerHTML = `<div class="card center"><div style="font-size:40px">✅</div><h2 style="margin:6px 0">Extracto conciliado</h2><p class="muted small">En ${esc(L.nombre(s.banco))}: ${esc(s.hechoTxt || '')}. Lo que dejaste sin decidir no se ha tocado.</p>
       ${sf ? `<p class="small">Para dejar ${esc(L.nombre(s.banco))} cuadrada, haz un cierre con el saldo del banco (${eur(sf.saldo)} el ${esc(C.shortDate(sf.fecha))}).</p><button class="btn primary block" id="gocz" style="margin-bottom:8px">Hacer el cierre con ese saldo</button>` : ''}
       <div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap"><a class="btn" href="#/diario" id="verimp">Ver movimientos</a><button class="btn" id="gorevi">🩺 Revisar errores</button><button class="btn" id="otro">Importar otro extracto</button></div></div>`;
-    C.$('#gorevi').onclick = () => { C.S.informe = 'revision'; location.hash = '#/informes'; };
+    C.$('#gorevi').onclick = () => { location.hash = '#/revision'; };
     C.$('#gocz')?.addEventListener('click', () => { C.S.informe = 'cuadre'; C.S.cuadreFecha = sf.fecha; C.S.cuadreVals = { [s.banco]: String(sf.saldo).replace('.', ',') }; location.hash = '#/informes'; });
     C.$('#verimp').onclick = () => { C.S.diario = { ...C.S.diario, cuenta: s.banco, mes: '', q: '' }; };
     C.$('#otro').onclick = () => abrirImportar('extracto', { banco: s.banco });
