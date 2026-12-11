@@ -675,7 +675,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 57; // la misma que CACHE en sw.js
+const VERSION = 58; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
@@ -1953,7 +1953,68 @@ async function viewGraficos() {
 }
 
 // ================= REPORTE EJECUTIVO MENSUAL (2 páginas A4) =================
+// Informe anual: mismo sitio que el reporte, con el selector Mes | Año
+function infReporteAnual() {
+  const L = S.libro; const Y = S.year; const meses = Array.from({ length: 12 }, (_, i) => `${Y}-${String(i + 1).padStart(2, '0')}`);
+  const p = L.pygCols([...meses.map((x) => ({ from: x, to: x })), { from: `${Y}-01`, to: `${Y}-12` }, { from: `${Y - 1}-01`, to: `${Y - 1}-12` }]);
+  const T = 12; const PA = 13; const con = meses.map((_, i) => i).filter((i) => p.totalIngresos[i] || p.totalGastos[i]);
+  const hayAnt = !!(p.totalIngresos[PA] || p.totalGastos[PA]);
+  const blq = (k, i) => p.gastos.filter((r) => r.bloque === k).reduce((t, r) => t + r.values[i], 0);
+  const e0 = (v) => (Math.abs(v) < 0.5 ? '–' : eur(v, 0)); const pct = (a, b) => (b ? `${fmt((a / b) * 100, 0)} %` : '—');
+  const fin = `${Y}-12-31`; const hoy = todayISO(); const hasta = fin < hoy ? fin : hoy;
+  const bal = L.inicio && L.inicio <= hasta ? L.balance(ym(hasta)) : null; const mIni = L.inicio ? [ym(L.inicio), `${Y - 1}-12`].sort().pop() : null;
+  const balIni = bal && mIni < ym(hasta) ? L.balance(mIni) : null;
+  const fila = (i, lab, clsx = '') => `<tr class="${clsx}"><td>${lab}</td><td class="n">${e0(p.totalIngresos[i])}</td><td class="n">${e0(blq('fijos', i))}</td><td class="n">${e0(blq('variables', i))}</td><td class="n">${e0(blq('imprevistos', i))}</td><td class="n">${e0(blq('financieros', i))}</td><td class="n ${p.resultado[i] < -0.5 ? 'neg' : ''}"><strong>${e0(p.resultado[i])}</strong></td><td class="n muted">${pct(p.resultado[i], p.totalIngresos[i])}</td></tr>`;
+  const cats = p.gastos.map((r) => ({ nombre: r.nombre + (r.key.startsWith('imp:') ? ' (imprevistos)' : ''), code: r.code, v: r.values[T], ant: r.values[PA] })).filter((c) => Math.abs(c.v) > 0.5 || Math.abs(c.ant) > 0.5).sort((a, b) => b.v - a.v);
+  const ings = p.ingresos.map((r) => ({ nombre: r.nombre, code: r.code, v: r.values[T], ant: r.values[PA] })).filter((c) => Math.abs(c.v) > 0.5 || Math.abs(c.ant) > 0.5).sort((a, b) => b.v - a.v);
+  const dif = (c, gasto) => { if (!hayAnt) return ''; const d = c.v - c.ant; return `<td class="n">${e0(c.ant)}</td><td class="n ${Math.abs(d) < 0.5 ? '' : (d > 0) === gasto ? 'neg' : 'pos'}">${Math.abs(d) < 0.5 ? '–' : `${d > 0 ? '+' : ''}${eur(d, 0)}`}</td>`; };
+  // listado para contrastar con Hacienda: solo lo que está apuntado, sin cálculos fiscales
+  const enAnio = L.activeRows.filter((r) => r.fecha.startsWith(String(Y)));
+  const esFin = (c) => { const x = L.byCode[c]; return !!x && L.tipo(c) === 'ingreso' && !['763', '759'].includes(c) && (/^76/.test(c) || /inter[eé]s|dividend|financ|rendim/i.test(`${x.nombre} ${x.grupo}`)); };
+  const finRows = enAnio.filter((r) => esFin(r.haber)).sort((a, b) => a.fecha.localeCompare(b.fecha)); const finTot = round2(finRows.reduce((t, r) => t + r.importe, 0));
+  const porFin = {}; finRows.forEach((r) => { const k = `${L.nombre(r.haber)} · ${L.nombre(r.debe)}`; (porFin[k] ??= { n: 0, v: 0 }); porFin[k].n++; porFin[k].v += r.importe; });
+  const hip = round2(enAnio.filter((r) => r.debe === '662').reduce((t, r) => t + r.importe, 0));
+  const ventas = enAnio.filter((r) => L.isInv(r.haber) && kindOf(L.byCode[r.debe] || {}) === 'dinero' && !L.isInv(r.debe)); const compras = enAnio.filter((r) => L.isInv(r.debe) && r.clase !== 'apertura' && kindOf(L.byCode[r.haber] || {}) === 'dinero' && !L.isInv(r.haber));
+  const sumI = (l) => round2(l.reduce((t, r) => t + r.importe, 0));
+  $('#inf').innerHTML = `${periodBar(infReporte)}
+    <div class="row between noprint" style="margin-bottom:12px;gap:8px;flex-wrap:wrap"><span class="small muted">El año de un vistazo, en 2 páginas. Imprímelo o guárdalo como PDF.</span><button class="btn primary" id="print">Imprimir / guardar PDF</button></div>
+    <div id="report">
+      <section class="r-page">
+        <header class="r-head"><div><div class="r-kicker">Financito · informe anual</div><h1>Año ${Y}</h1></div><div class="r-date">${con.length} ${con.length === 1 ? 'mes' : 'meses'} con datos · generado el ${esc(new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }))}</div></header>
+        <div class="r-kpis">
+          <div class="r-kpi hero"><div class="lbl">Ahorro del año</div><div class="val ${p.resultado[T] < 0 ? 'neg' : ''}">${eur(p.resultado[T], 0)}</div><div class="sub">${pct(p.resultado[T], p.totalIngresos[T])} de los ingresos${con.length ? ` · ${eur(p.resultado[T] / con.length, 0)} al mes` : ''}</div></div>
+          <div class="r-kpi"><div class="lbl">Ingresos</div><div class="val">${eur(p.totalIngresos[T], 0)}</div><div class="sub">${hayAnt ? `${Y - 1}: ${eur(p.totalIngresos[PA], 0)}` : (con.length ? `${eur(p.totalIngresos[T] / con.length, 0)} al mes` : '')}</div></div>
+          <div class="r-kpi"><div class="lbl">Gastos</div><div class="val">${eur(p.totalGastos[T], 0)}</div><div class="sub">${hayAnt ? `${Y - 1}: ${eur(p.totalGastos[PA], 0)}` : (con.length ? `${eur(p.totalGastos[T] / con.length, 0)} al mes` : '')}${Math.abs(p.imprevistos[T]) > 0.5 ? ` · imprevistos ${eur(p.imprevistos[T], 0)}` : ''}</div></div>
+          <div class="r-kpi"><div class="lbl">Patrimonio neto</div><div class="val">${bal ? eur(bal.patrimonioNeto, 0) : '—'}</div><div class="sub">${bal && balIni ? `${bal.patrimonioNeto - balIni.patrimonioNeto >= 0 ? '+' : ''}${eur(bal.patrimonioNeto - balIni.patrimonioNeto, 0)} desde ${esc(MESES_LARGOS_MES(mIni))}` : ''}</div></div>
+        </div>
+        <div class="r-box"><h2>Mes a mes</h2><table class="r-t r-pyg"><tr><th></th><th class="n">Ingresos</th><th class="n">Fijos</th><th class="n">Variables</th><th class="n">Imprev.</th><th class="n">Otros</th><th class="n">Ahorro</th><th class="n">Tasa</th></tr>
+          ${con.map((i) => fila(i, MESES_LARGOS_[i])).join('') || '<tr><td colspan="8" class="muted">Sin datos este año</td></tr>'}
+          ${con.length ? fila(T, 'Total', 'r-tot') : ''}</table>
+          ${[p.ajustes.inv[T], p.ajustes.desc[T]].some((v) => Math.abs(v) > 0.5) ? `<p class="small muted" style="margin:8px 0 0">Aparte, sin contar en lo anterior: variación de inversiones ${eur(p.ajustes.inv[T], 0)} · descuadres del cierre ${eur(p.ajustes.desc[T], 0)}.</p>` : ''}</div>
+        ${invEvolHtml(`${Y}-01-01`, fin, `en ${Y}`, { compacto: true })}
+      </section>
+      <section class="r-page">
+        <header class="r-head sm"><div><div class="r-kicker">Financito · informe anual</div><h1>Año ${Y} · en qué y de dónde</h1></div></header>
+        <div class="r-cols">
+          <div class="r-box"><h2>Gastos por categoría</h2><table class="r-t r-pyg"><tr><th></th><th class="n">${Y}</th>${hayAnt ? `<th class="n">${Y - 1}</th><th class="n">Dif.</th>` : ''}</tr>${cats.map((c) => `<tr><td>${emojiFor(L.byCode[c.code])} ${esc(c.nombre)}</td><td class="n">${e0(c.v)}</td>${dif(c, true)}</tr>`).join('')}<tr class="r-tot"><td>Total</td><td class="n">${e0(p.totalGastos[T])}</td>${hayAnt ? `<td class="n">${e0(p.totalGastos[PA])}</td><td></td>` : ''}</tr></table></div>
+          <div>
+            <div class="r-box"><h2>Ingresos por fuente</h2><table class="r-t r-pyg"><tr><th></th><th class="n">${Y}</th>${hayAnt ? `<th class="n">${Y - 1}</th><th class="n">Dif.</th>` : ''}</tr>${ings.map((c) => `<tr><td>${esc(c.nombre)}</td><td class="n">${e0(c.v)}</td>${dif(c, false)}</tr>`).join('')}<tr class="r-tot"><td>Total</td><td class="n">${e0(p.totalIngresos[T])}</td>${hayAnt ? `<td class="n">${e0(p.totalIngresos[PA])}</td><td></td>` : ''}</tr></table></div>
+            <div class="r-box"><h2>Para contrastar con la renta</h2><table class="r-t r-pyg">
+              ${Object.entries(porFin).map(([k, x]) => `<tr><td>${esc(k)} <span class="muted">(${x.n})</span></td><td class="n">${eur(x.v)}</td></tr>`).join('') || '<tr><td class="muted">Sin intereses ni dividendos apuntados</td><td></td></tr>'}
+              ${finRows.length ? `<tr class="r-tot"><td>Intereses y dividendos cobrados</td><td class="n">${eur(finTot)}</td></tr>` : ''}
+              ${hip ? `<tr><td>Intereses de hipoteca pagados (tu parte)</td><td class="n">${eur(hip)}</td></tr>` : ''}
+              ${compras.length ? `<tr><td>Dinero metido en inversiones <span class="muted">(${compras.length})</span></td><td class="n">${eur(sumI(compras))}</td></tr>` : ''}
+              ${ventas.length ? `<tr><td>Dinero sacado de inversiones <span class="muted">(${ventas.length})</span></td><td class="n">${eur(sumI(ventas))}</td></tr>` : ''}</table>
+              <p class="small muted" style="margin:8px 0 0">Es un listado de lo que tienes apuntado, no un cálculo fiscal. Los intereses y dividendos importados de un extracto van netos (ya sin la retención). No calcula ganancias ni pérdidas por ventas: para eso usa el informe fiscal de tu bróker y los datos de Hacienda.</p></div>
+          </div>
+        </div>
+        <footer class="r-foot">${enAnio.length} movimientos en ${Y}</footer>
+      </section>
+    </div>`;
+  $('#print').onclick = () => window.print();
+}
 async function infReporte() {
+  if (S.periodo === 'año') return infReporteAnual();
   const L = S.libro; const m = S.mes; const prevM = addMonths(m, -1);
   const hist = Array.from({ length: 12 }, (_, i) => addMonths(m, i - 12)); // 12 meses anteriores
   const p = L.pygCols([{ from: m, to: m }, { from: prevM, to: prevM }, ...hist.map((x) => ({ from: x, to: x })), { from: `${m.slice(0, 4)}-01`, to: m }]);
@@ -2001,8 +2062,8 @@ async function infReporte() {
   if (invM > 0.5) notas.splice(1, 0, `Has metido <strong>${eur(invM, 0)}</strong> en tus inversiones${A > 0 ? `, el ${fmt((invM / A) * 100, 0)} % de lo ahorrado` : ''}.`);
   const titulo = mesLargo(m).replace(/^./, (c) => c.toUpperCase());
 
-  $('#inf').innerHTML = `${periodBar(infReporte, { allowYear: false })}
-    <div class="row between noprint" style="margin-bottom:12px;gap:8px;flex-wrap:wrap"><span class="small muted">Dos páginas A4 con lo esencial del mes. Imprímelo o guárdalo como PDF.</span><button class="btn primary" id="print">Imprimir / guardar PDF</button></div>
+  $('#inf').innerHTML = `${periodBar(infReporte)}
+    <div class="row between noprint" style="margin-bottom:12px;gap:8px;flex-wrap:wrap"><span class="small muted">Tres páginas A4 con el mes: resumen, detalle y evolución. Imprímelo o guárdalo como PDF.</span><button class="btn primary" id="print">Imprimir / guardar PDF</button></div>
     <div id="report">
       <section class="r-page">
         <header class="r-head"><div><div class="r-kicker">Financito · reporte mensual</div><h1>${esc(titulo)}</h1></div><div class="r-date">Generado el ${esc(new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }))}</div></header>
