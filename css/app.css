@@ -719,3 +719,6 @@ p .tip-i { margin: 0 2px; cursor: default; }
 .ix-falta { margin-top: 8px; padding: 8px 10px; border-radius: 9px; background: #fbefd5; color: #6b4a10; }
 .ix-falta input, .ix-falta select { min-width: 0; }
 @media (prefers-color-scheme: dark) { .ix-falta { background: #3a2f17; color: #e9c27a; } }
+.ix-otros { margin-top: 10px; border: 1px dashed var(--line); border-radius: 11px; padding: 8px 12px; }
+.ix-otros summary { cursor: pointer; }
+.ix-otros input { width: 18px; height: 18px; flex: none; accent-color: var(--accent); }

@@ -13,7 +13,8 @@ export const BROKERS = { tr: 'Trade Republic', myinvestor: 'MyInvestor' };
 const TR_CLASE = { STOCK: 'accion', FUND: 'etf', ETF: 'etf', CRYPTO: 'cripto', BOND: 'deposito', DERIVATIVE: 'otro' };
 
 // tabla (filas de celdas) → operaciones { fecha, tipo: compra|venta|dividendo, nombre, clave, clase, tit, precio, importe (neto, en positivo), dudoso }
-export function operacionesDeTabla(table) {
+const FONDO = /\b(VANGUARD|ISHARES|AMUNDI|FIDELITY|MSCI|INDEX|INDX|STOCK|EQ|ETF|FUND|FI|ACC)\b/;
+export function operacionesDeTabla(table, { incluir = new Set() } = {}) {
   let hi = -1; let head = [];
   for (let i = 0; i < Math.min(table.length, 15); i++) {
     const h = table[i].map(norm);
@@ -38,16 +39,33 @@ export function operacionesDeTabla(table) {
     return { broker: 'tr', ops, ignoradas };
   }
 
-  // MyInvestor (movimientos de la cuenta): «NOMBRE @ títulos». No dice si lo que entra es venta o dividendo: se adivina por tamaño y se puede cambiar
+  // MyInvestor (movimientos de la cuenta). El concepto viene cortado a 30 letras: «NOMBRE @ títulos» en acciones; en fondos el «@» o los títulos
+  // se pierden, así que se reconocen por el nombre y se siguen por importe. Depósitos: «APERTURA DEP.: nº» y su vuelta «INTERESES DEP.: nº».
+  // No dice si lo que entra es venta o dividendo: se adivina por tamaño y se puede cambiar. `incluir`: otros conceptos que el usuario marca como inversión.
   const c = { fecha: col('fecha de operacion', 'fecha operacion', 'fecha'), con: col('concepto'), imp: col('importe') };
+  const otros = new Map();
   for (const r of filas) {
-    const m = String(r[c.con] ?? '').trim().match(/^(.+?)\s*@\s*([\d.,]+)$/); const fecha = parseDate(r[c.fecha]); const imp = parseNum(r[c.imp]);
-    if (!m || !fecha || Number.isNaN(imp) || !imp) { ignoradas++; continue; }
-    ops.push({ fecha, tipo: imp < 0 ? 'compra' : 'venta', nombre: m[1].trim(), clave: slug(m[1]), isin: '', clase: 'accion', tit: n0(m[2]), precio: 0, importe: r2(Math.abs(imp)), entra: imp > 0 });
+    const con = String(r[c.con] ?? '').replace(/\s+/g, ' ').trim(); const fecha = parseDate(r[c.fecha]); const imp = parseNum(r[c.imp]);
+    if (!con || !fecha || Number.isNaN(imp) || !imp) { ignoradas++; continue; }
+    const base = { fecha, isin: '', precio: 0, importe: r2(Math.abs(imp)), tipo: imp < 0 ? 'compra' : 'venta' };
+    const dep = con.match(/^(APERTURA|INTERESES) DEP\.?:\s*0*(\d+)$/i);
+    if (dep) { ops.push({ ...base, nombre: `Depósito ${dep[2]}`, clave: `dep-${dep[2]}`, clase: 'deposito', tit: 1, entra: imp > 0, fijo: true }); continue; }
+    const arroba = con.indexOf('@'); const k = slug(con);
+    const esFondo = arroba < 0 && con.length >= 28 && con === con.toUpperCase() && FONDO.test(con);
+    if (arroba < 0 && !esFondo && !incluir.has(k)) {
+      if (imp < 0 && !/^ret(enci[oó]n|\.)/i.test(con)) { const o = otros.get(k) || { clave: k, nombre: con, n: 0, total: 0 }; o.n++; o.total = r2(o.total + Math.abs(imp)); otros.set(k, o); }
+      ignoradas++; continue;
+    }
+    const nombre = (arroba >= 0 ? con.slice(0, arroba) : con).trim().replace(/\s(INS|INV)$/, '').trim(); // INS / INV: clases del mismo fondo
+    const tit = arroba >= 0 && con.length < 30 ? n0(con.slice(arroba + 1)) : 0; // con 30 letras el número está cortado: no vale
+    ops.push({ ...base, nombre, clave: slug(nombre), clase: tit ? 'accion' : arroba >= 0 || esFondo ? 'fondo' : 'otro', tit, entra: imp > 0, porNombre: esFondo });
   }
+  // reconocido solo por el nombre y sin ninguna compra: no es un fondo (p. ej. una promoción que nombra «INDEX»)
+  const conCompra = new Set(ops.filter((o) => o.tipo === 'compra').map((o) => o.clave));
+  for (let i = ops.length - 1; i >= 0; i--) { if (ops[i].porNombre && !conCompra.has(ops[i].clave)) { ops.splice(i, 1); ignoradas++; } else delete ops[i].porNombre; }
   const max = {}; for (const o of ops) max[o.clave] = Math.max(max[o.clave] || 0, o.importe);
-  for (const o of ops) { if (o.entra) { o.dudoso = true; if (o.importe < 0.2 * max[o.clave]) o.tipo = 'dividendo'; } delete o.entra; }
-  return { broker: 'myinvestor', ops, ignoradas };
+  for (const o of ops) { if (o.entra) { if (!o.fijo) o.dudoso = true; if (o.importe < 0.2 * max[o.clave]) o.tipo = 'dividendo'; } delete o.entra; delete o.fijo; }
+  return { broker: 'myinvestor', ops, ignoradas, otros: [...otros.values()].sort((x, y) => y.total - x.total) };
 }
 
 const ms = (iso) => new Date(`${iso}T12:00:00`).getTime();
@@ -62,12 +80,14 @@ export function posiciones(ops, broker) {
   for (const [clave, list] of por) {
     let tit = 0; let coste = 0; let falta = 0; let div = 0; let precio = 0; let fPrecio = '';
     const compras = []; const v = { coste: 0, recibido: 0, tit: 0, n: 0, fin: '' };
+    // sin títulos fiables (fondos de MyInvestor) se sigue por importe: cada compra suma y una venta se toma como venta de todo
+    const sinTit = list.some((o) => o.tipo !== 'dividendo' && !o.tit);
     for (const o of list) {
       if (o.precio) { precio = o.precio; fPrecio = o.fecha; }
-      if (o.tipo === 'compra') { tit += o.tit; coste += o.importe; compras.push(o); }
+      if (o.tipo === 'compra') { tit += sinTit ? o.importe : o.tit; coste += o.importe; compras.push(o); }
       else if (o.tipo === 'dividendo') div += o.importe;
       else {
-        const q = o.tit || tit; const conocido = Math.min(q, tit);
+        const q = (sinTit ? 0 : o.tit) || tit || 1; const conocido = Math.min(q, tit);
         const sale = tit > EPS ? coste * (conocido / tit) : 0;
         coste -= sale; tit -= conocido; falta += q - conocido;
         v.coste += sale; v.recibido += o.importe; v.tit += q; v.n++; v.fin = o.fecha;
@@ -78,14 +98,14 @@ export function posiciones(ops, broker) {
     const totC = compras.reduce((s, o) => s + o.importe, 0);
     const entrada = compras.length ? isoDe(compras.reduce((s, o) => s + ms(o.fecha) * o.importe, 0) / totC) : '';
     const nota = (extra) => [`Del extracto de ${BROKERS[broker] || 'tu bróker'}`, isin, compras.length > 1 ? `${compras.length} compras (fecha de entrada = media ponderada)` : '', extra, div ? `dividendos netos cobrados: ${r2(div).toFixed(2).replace('.', ',')} €` : ''].filter(Boolean).join(' · ');
-    const comun = { clave, nombre, tipo: clase, dividendos: r2(div), movs: list };
+    const comun = { clave, nombre, tipo: clase, dividendos: r2(div), movs: list, sinTit, nCompras: compras.length };
     if (v.n) {
       out.push({ ...comun, origen: `ext:${broker}:${clave}:c`, cerrada: true, fecha_inicio: entrada, importe_inicial: falta > EPS ? '' : r2(v.coste), costeConocido: r2(v.coste), faltan: falta > EPS ? falta : 0, titulos: v.tit,
         fecha_fin: v.fin, importe_final: r2(v.recibido), valor_actual: '', fecha_valor: '', notas: nota(`${v.n} venta${v.n === 1 ? '' : 's'}`) });
     }
     if (tit > EPS) {
-      out.push({ ...comun, origen: `ext:${broker}:${clave}:a`, cerrada: false, fecha_inicio: entrada, importe_inicial: r2(coste), costeConocido: r2(coste), faltan: 0, titulos: tit,
-        fecha_fin: '', importe_final: '', valor_actual: precio ? r2(tit * precio) : '', fecha_valor: precio ? fPrecio : '', notas: nota(`${Number(tit.toFixed(6))} títulos`) });
+      out.push({ ...comun, origen: `ext:${broker}:${clave}:a`, cerrada: false, fecha_inicio: entrada, importe_inicial: r2(coste), costeConocido: r2(coste), faltan: 0, titulos: sinTit ? 0 : tit,
+        fecha_fin: '', importe_final: '', valor_actual: precio ? r2(tit * precio) : '', fecha_valor: precio ? fPrecio : '', notas: nota(sinTit ? '' : `${Number(tit.toFixed(6))} títulos`) });
     }
     if (!v.n && tit <= EPS && div) out.push({ ...comun, origen: `ext:${broker}:${clave}:d`, soloDiv: true, cerrada: false, titulos: 0, faltan: 0 });
   }

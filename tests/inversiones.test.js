@@ -57,3 +57,29 @@ test('Volver a subir el extracto no duplica y respeta lo que cambiaste a mano', 
 test('Un archivo que no es de un bróker no da operaciones', () => {
   assert.equal(operacionesDeTabla(parseCSV('Fecha;Concepto;Importe\n01/01/2026;Súper;-20')).ops.length, 0);
 });
+
+// extracto largo de MyInvestor: conceptos cortados a 30 letras, fondos sin títulos fiables, depósitos y cargos que no son inversión
+const MI2 = `Fecha de operación;Fecha de valor;Concepto;Importe;Divisa
+30/03/2025;30/03/2025;INTERESES DEP.: 00000000111222;10.050,50;EUR
+29/12/2024;30/12/2024;APERTURA DEP.:  00000000111222;-10.000;EUR
+20/12/2024;23/12/2024;FONDOEJEMPLO 500 STOCK EUR @ 0.;-50;EUR
+11/02/2025;11/02/2025;FINANCIERA, E.F.C., S.A.;-228,55;EUR
+13/02/2024;15/02/2024;EMPRESA MOTORS INC @ 3;-513,99;EUR
+20/06/2022;22/06/2022;FONDOEJEMPLO 500 STOCK EUR INS;-100;EUR
+08/02/2022;09/02/2022;FONDOEJEMPLO 500 STOCK EUR INV;-250;EUR
+22/03/2022;22/03/2022;PROMO COM.GEST.NAVIDAD INDEX;0,1;EUR
+09/03/2021;09/03/2021;Criptomoneda;-340;EUR
+03/02/2025;03/02/2025;Retención IRPF intereses enero;-1,27;EUR
+10/02/2021;10/02/2021;AHORRO A MYINVESTOR;4500;EUR`;
+
+test('MyInvestor largo: fondos por importe (clases INS/INV juntas), depósitos y nada de cargos normales', () => {
+  const t = parseCSV(MI2); const { ops, otros } = operacionesDeTabla(t); const pos = posiciones(ops, 'myinvestor');
+  assert.deepEqual(pos.map((p) => p.nombre).sort(), ['Depósito 111222', 'EMPRESA MOTORS INC', 'FONDOEJEMPLO 500 STOCK EUR']);
+  const f = pos.find((p) => p.nombre.startsWith('FONDO')); assert.equal(f.importe_inicial, 400); assert.equal(f.tipo, 'fondo'); assert.equal(f.cerrada, false); assert.equal(f.sinTit, true); assert.equal(f.nCompras, 3);
+  const d = pos.find((p) => p.nombre.startsWith('Dep')); assert.equal(d.cerrada, true); assert.equal(d.importe_inicial, 10000); assert.equal(d.importe_final, 10050.5); assert.equal(d.tipo, 'deposito'); assert.equal(d.fecha_inicio, '2024-12-29');
+  const a = pos.find((p) => p.nombre.startsWith('EMPRESA')); assert.equal(a.titulos, 3); assert.equal(a.tipo, 'accion');
+  assert.deepEqual(otros.map((o) => o.nombre), ['Criptomoneda', 'FINANCIERA, E.F.C., S.A.'], 'los demás cargos se ofrecen aparte, sin retenciones');
+  // el usuario marca «Criptomoneda» como inversión
+  const r2 = operacionesDeTabla(t, { incluir: new Set([otros[0].clave]) }); const c = posiciones(r2.ops, 'myinvestor').find((p) => p.nombre === 'Criptomoneda');
+  assert.equal(c.importe_inicial, 340); assert.equal(c.tipo, 'otro'); assert.equal(r2.otros.length, 1);
+});
