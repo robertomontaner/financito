@@ -331,6 +331,24 @@ export class Libro {
   // Destino del resultado entre dos fechas (ISO, inclusivas). Para cada apunte, la parte que toca
   // cuentas de balance suma +importe si va al debe y −importe si va al haber. La suma de todo
   // es exactamente ingresos − gastos (las dos partes de cada asiento se compensan).
+  // evolución de tus inversiones en un periodo: lo que valían, lo que has metido (o sacado), lo que ha movido el mercado y lo que valen
+  invEvol(from, to) {
+    if (!this.inicio) return null;
+    const cuentas = {}; const de = (c) => (cuentas[c] ??= { code: c, nombre: this.nombre(c), ini: 0, aportado: 0, variacion: 0, fin: 0 });
+    for (const r of this.balRows) {
+      if (r.fecha > to) continue;
+      for (const [c, sg, otra] of [[r.debe, 1, r.haber], [r.haber, -1, r.debe]]) {
+        if (!this.isInv(c)) continue; const x = de(c); const v = sg * r.importe;
+        x.fin += v;
+        if (r.fecha < from || r.clase === 'apertura') x.ini += v;
+        else if (['gasto', 'ingreso'].includes(this.tipo(otra))) x.variacion += v; // revalorización (o cualquier resultado apuntado contra la inversión)
+        else x.aportado += v;
+      }
+    }
+    const list = Object.values(cuentas).map((x) => ({ ...x, ini: round2(x.ini), aportado: round2(x.aportado), variacion: round2(x.variacion), fin: round2(x.fin) })).filter((x) => Math.abs(x.ini) > 0.004 || Math.abs(x.fin) > 0.004 || Math.abs(x.aportado) > 0.004);
+    const sum = (k) => round2(list.reduce((t, x) => t + x[k], 0));
+    return list.length ? { ini: sum('ini'), aportado: sum('aportado'), variacion: sum('variacion'), fin: sum('fin'), cuentas: list.sort((a, b) => b.fin - a.fin) } : null;
+  }
   // por defecto, sin revalorizaciones ni descuadres: así suma lo mismo que el ahorro (ingresos − gastos). Con `rev`, las revalorizaciones sí entran
   aplicacion(from, to, { rev = false } = {}) {
     const G = { inversion: 0, fondo: 0, bancos: 0, bienes: 0, deudas: 0, otros: 0 };
@@ -548,14 +566,20 @@ export class Libro {
   // ---------- automatizaciones ----------
   // movimientos automáticos (recurrentes y préstamos) que aún no has confirmado que pasaron de verdad
   porConfirmar(today = todayISO()) {
-    return this.activeRows.filter((r) => /^(rec|pres):/.test(r.origen || '') && !truthy(r.confirmado) && r.fecha <= today).sort((a, b) => a.fecha.localeCompare(b.fecha));
+    // automáticos ya generados y, además, lo apuntado a mano como «lo pago/cobro más adelante» (origen pdte:<vencimiento>:<banco>) cuando vence
+    return this.activeRows.filter((r) => !truthy(r.confirmado) && ((/^(rec|pres):/.test(r.origen || '') && r.fecha <= today) || (/^pdte:/.test(r.origen || '') && r.origen.split(':')[1] <= today))).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  }
+  // pendientes manuales que aún no vencen
+  pendientesFuturos(today = todayISO()) {
+    return this.activeRows.filter((r) => /^pdte:/.test(r.origen || '') && !truthy(r.confirmado) && r.origen.split(':')[1] > today).sort((a, b) => a.origen.localeCompare(b.origen));
   }
   // al confirmar un automático en modo «confirmar»: el movimiento que lo pasa por el banco (pago o cobro)
   liquidacion(r, fecha = todayISO()) {
     const esPago = r.haber === CTA.pagar; const esCobro = r.debe === CTA.cobrar; if (!esPago && !esCobro) return null;
     if (this.rows.some((x) => x.origen === `liq:${r.id}`)) return null;
-    const rc = (this.db.Recurrentes || []).find((x) => String(x.id) === String(r.origen || '').split(':')[1]);
-    const banco = String((rc && (esPago ? rc.haber : rc.debe)) || this.principal);
+    const o = String(r.origen || '').split(':');
+    const rc = o[0] === 'rec' ? (this.db.Recurrentes || []).find((x) => String(x.id) === o[1]) : null;
+    const banco = String((o[0] === 'pdte' && o[2]) || (rc && (esPago ? rc.haber : rc.debe)) || this.principal);
     return { asiento: uid(), fecha, concepto: r.concepto, debe: esPago ? CTA.pagar : banco, haber: esPago ? banco : CTA.cobrar, importe: r.importe, clase: 'traspaso', origen: `liq:${r.id}`, confirmado: 1 };
   }
   // si dos dispositivos generan a la vez el mismo automático, sobran copias: devuelve las que hay que borrar

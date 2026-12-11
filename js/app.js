@@ -434,9 +434,9 @@ function reportePendiente() {
 const avisos = () => S.libro.porConfirmar().length + (cierrePendiente() ? 1 : 0) + S.libro.recordatoriosPendientes().length + (reportePendiente() ? 1 : 0);
 function refreshBell() { const b = $('#bell'); if (!b || !S.libro) return; notificarRecordatorios(); const n = avisos(); b.querySelector('.badge')?.remove(); if (n) b.insertAdjacentHTML('beforeend', `<span class="badge">${n}</span>`); }
 function abrirConfirmar() {
-  const L = S.libro; const list = L.porConfirmar(); const cierre = cierrePendiente();
+  const L = S.libro; const list = L.porConfirmar(); const fut = L.pendientesFuturos(); const cierre = cierrePendiente();
   const li = (r) => `<li data-c="${esc(r.id)}"><span class="pk-ic">${emojiFor(L.byCode[L.tipo(r.debe) === 'gasto' ? r.debe : L.tipo(r.haber) === 'ingreso' ? r.haber : r.debe])}</span>
-    <div class="grow"><div class="t">${esc(r.concepto)}</div><div class="s">${esc(shortDate(r.fecha))} · ${r.haber === CTA.pagar ? 'pendiente de pago: al confirmar sale del banco' : r.debe === CTA.cobrar ? 'pendiente de cobro: al confirmar entra en el banco' : esc(L.nombre(L.tipo(r.haber) === 'ingreso' ? r.debe : r.haber))}</div></div>
+    <div class="grow"><div class="t">${esc(r.concepto)}</div><div class="s">${/^pdte:/.test(r.origen) ? `vence el ${esc(shortDate(r.origen.split(':')[1]))} · al confirmar ${r.haber === CTA.pagar ? 'sale de' : 'entra en'} ${esc(L.nombre(r.origen.split(':')[2]))}` : `${esc(shortDate(r.fecha))} · ${r.haber === CTA.pagar ? 'pendiente de pago: al confirmar sale del banco' : r.debe === CTA.cobrar ? 'pendiente de cobro: al confirmar entra en el banco' : esc(L.nombre(L.tipo(r.haber) === 'ingreso' ? r.debe : r.haber))}`}</div></div>
     <div class="amount ${amountCls(r, L)}">${eur(r.importe)}</div>
     <div class="cf-btns"><button class="btn sm primary" data-ok="${esc(r.id)}" title="Sí, pasó así">✓</button><button class="btn sm" data-ed="${esc(r.id)}" title="Cambiar importe o fecha">✎</button><button class="btn sm" data-no="${esc(r.id)}" title="No pasó">✕</button></div></li>`;
   const cierreHtml = cierre ? `<div class="banner" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span>🏦 <strong>Cierre de saldos de ${esc(cierre.mes)}</strong><br><span class="small">Pon lo que dice cada banco a fin de mes y se corrige lo que se te olvidó apuntar.</span></span><button class="btn sm primary" id="gocierre2">Hacer</button></div>` : '';
@@ -448,6 +448,7 @@ function abrirConfirmar() {
   openModal(`${recHtml}${repHtml}<h2>Por confirmar</h2>${cierreHtml}
     <p class="small muted" style="margin-top:-4px">Lo que Financito apuntó solo (nóminas, recibos, cuotas). Confírmalo cuando lo veas en el banco: ✓ si fue así, ✎ si cambió el importe o el día, ✕ si no pasó. Mientras tanto se queda aquí.</p>
     ${list.length ? `<ul class="list cf-list">${list.map(li).join('')}</ul>` : `<div class="empty">${cierre ? 'Nada automático por confirmar.' : 'Todo confirmado 🎉'}</div>`}
+    ${fut.length ? `<h3 style="margin:14px 0 6px">Aún no vencen</h3><ul class="list cf-list">${fut.map(li).join('')}</ul>` : ''}
     <div class="actions"><button class="btn" data-cancel>Cerrar</button>${list.length ? `<button class="btn primary" id="cfall">Confirmar todo (${list.length})</button>` : ''}</div>`, (m) => {
     $('[data-cancel]', m).onclick = closeModal;
     $('#verrep', m)?.addEventListener('click', async () => { try { await setConfig('reporte_visto', rep); await reload(); } catch (e) { console.warn(e); } closeModal(); S.informe = 'reporte'; S.mes = rep; S.year = Number(rep.slice(0, 4)); S.periodo = 'mes'; if (location.hash.startsWith('#/informes')) render(); else location.hash = '#/informes'; });
@@ -606,11 +607,11 @@ function infRevision() {
 // ---------------- PENDIENTES (tarjeta de Inicio): te deben, pendiente de cobro y de pago ----------------
 function pendientesHtml() {
   const L = S.libro; if (!L.inicio) return '';
-  const md = round2(L.balanceToDate(CTA.meDeben)); const co = round2(L.balanceToDate(CTA.cobrar)); const pa = round2(-L.balanceToDate(CTA.pagar));
+  const md = round2(L.balanceToDate(CTA.meDeben)); const co = round2(L.balanceToDate(CTA.cobrar)); const pa = Math.abs(round2(L.balanceToDate(CTA.pagar)));
   const li = [
     Math.abs(md) >= 0.01 && `<li><span class="pk-ic">🤝</span><div class="grow"><div class="t">Te deben</div><div class="s">de gastos que pagaste tú y compartes</div></div><span class="amount">${eur(md)}</span><button class="btn sm primary" id="cobromd">Me lo han devuelto</button></li>`,
     Math.abs(co) >= 0.01 && `<li class="tap" data-bell><span class="pk-ic">⏳</span><div class="grow"><div class="t">Pendiente de cobro</div><div class="s">ya cuenta como ingreso; entra en el banco al confirmarlo</div></div><span class="amount pos">${eur(co)}</span></li>`,
-    Math.abs(pa) >= 0.01 && `<li class="tap" data-bell><span class="pk-ic">⏳</span><div class="grow"><div class="t">Pendiente de pago</div><div class="s">ya cuenta como gasto; sale del banco al confirmarlo</div></div><span class="amount neg">${eur(pa)}</span></li>`,
+    Math.abs(pa) >= 0.01 && `<li class="tap" data-bell><span class="pk-ic">⏳</span><div class="grow"><div class="t">Pendiente de pago</div><div class="s">ya cuenta como gasto; sale del banco al confirmarlo</div></div><span class="amount">${eur(pa)}</span></li>`,
   ].filter(Boolean);
   return li.length ? `<h2>Pendiente</h2><div class="card"><ul class="list">${li.join('')}</ul></div>` : '';
 }
@@ -643,7 +644,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 55; // la misma que CACHE en sw.js
+const VERSION = 56; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
@@ -751,11 +752,16 @@ function viewApuntar() {
       <div class="two">${fecha}<div class="field"><label class="lbl">&nbsp;</label><label class="check"><input type="checkbox" name="imprevisto"> Imprevisto</label></div></div>
       <details style="margin-bottom:12px" id="compbox"><summary class="small muted">¿Lo compartes? (te devolverán una parte)</summary>
         <div class="row" style="gap:8px;margin-top:8px;align-items:flex-end"><div class="field grow" style="margin:0"><label class="lbl" for="f_dev">Me devolverán €</label><input type="text" inputmode="decimal" id="f_dev" name="devuelven" placeholder="0,00" autocomplete="off"></div><button type="button" class="btn sm" id="devmitad">La mitad</button></div>
-        <div class="hint" id="devhint">Como gasto cuenta solo tu parte. El resto queda en «Te deben» hasta que te lo devuelvan.</div></details>${notas}`;
+        <div class="hint" id="devhint">Como gasto cuenta solo tu parte. El resto queda en «Te deben» hasta que te lo devuelvan.</div></details>
+      <details style="margin-bottom:12px" id="pdtebox"><summary class="small muted">¿Aún no lo has pagado? (lo debes y lo pagarás más adelante)</summary>
+        <div class="field" style="margin:8px 0 0"><label class="lbl" for="f_venc">Lo pagaré el</label><input type="date" id="f_venc" name="vence"></div>
+        <div class="hint">Cuenta ya como gasto, pero queda en «Pendiente de pago» y no baja el banco. Ese día sale en la campanita: al darle al ✓ se paga desde la cuenta que has elegido arriba.</div></details>${notas}`;
   } else if (t === 'ingreso') {
     body = `${importe}${concepto('Nómina, comisión, venta…')}
       ${sel('haber', 'Tipo de ingreso', isIngreso, last('haber', L.accountsOf('ingreso')[0]?.codigo), 'ingreso')}
-      ${sel('debe', 'Cobrado en', isMoney, last('debe', firstTes))}${fecha}${notas}`;
+      ${sel('debe', 'Cobrado en', isMoney, last('debe', firstTes))}${fecha}<details style="margin-bottom:12px" id="pdtebox"><summary class="small muted">¿Aún no lo has cobrado? (te lo deben y llegará más adelante)</summary>
+        <div class="field" style="margin:8px 0 0"><label class="lbl" for="f_venc">Lo cobraré el</label><input type="date" id="f_venc" name="vence"></div>
+        <div class="hint">Cuenta ya como ingreso, pero queda en «Pendiente de cobro» y no sube el banco. Ese día sale en la campanita: al darle al ✓ entra en la cuenta que has elegido arriba.</div></details>${notas}`;
   } else if (t === 'traspaso') {
     const pay = isPayer;
     body = `${importe}${concepto('Reparto, ahorro, aportación…')}
@@ -817,10 +823,18 @@ function viewApuntar() {
     const dev = t === 'gasto' ? round2(num(f.devuelven?.value || 0)) : 0;
     if (dev < 0 || dev >= importeV) { toast('Lo que te devuelven tiene que ser menos que el total'); return; }
     const row = newEntry({ fecha: f.fecha.value || todayISO(), concepto: f.concepto.value.trim(), debe: f.debe.value, haber: f.haber.value, importe: round2(importeV - dev), clase, notas: f.notas?.value.trim() || '' });
+    const vence = (t === 'gasto' || t === 'ingreso') ? (f.vence?.value || '') : '';
+    if (vence && dev) { toast('O lo compartes o lo dejas pendiente de pago: las dos cosas a la vez no'); return; }
+    if (vence) { // se devenga contra la cuenta puente; el banco se guarda en el origen para el día que lo confirmes
+      const banco = t === 'gasto' ? row.haber : row.debe;
+      if (t === 'gasto') row.haber = CTA.pagar; else row.debe = CTA.cobrar;
+      row.origen = `pdte:${vence}:${banco}`;
+    }
     const parte = dev ? { ...newEntry({ fecha: row.fecha, concepto: `${row.concepto || L.nombre(row.debe)} (parte que me deben)`, debe: CTA.meDeben, haber: row.haber, importe: dev, clase: 'traspaso', notas: `Pagué ${eur(importeV)} en total` }), asiento: row.asiento } : null;
     const btn = $('button[type=submit]', form); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
     try {
       if (parte) await asegurarCuentas(CTA.meDeben);
+      if (vence) await asegurarCuentas(CTA.cobrar, CTA.pagar);
       await S.store.add('Diario', parte ? [row, parte] : [row]);
       if (t === 'activo' && f.amortizar.checked) {
         const vida = Math.round(num(f.vida.value) * 12);
@@ -1416,6 +1430,7 @@ function infPyG() {
       <tr class="dim"><td>= Cambio total de tu patrimonio</td>${cellsOf(p.resultadoTotal, cellNeg, false)}</tr>` : ''}
     </table></div>
     ${aplicacionHtml(isMes ? `${S.mes}-01` : `${S.year}-01-01`, isMes ? `${S.mes}-31` : `${S.year}-12-31`, isMes ? `en ${mesLargo(S.mes)}` : `en ${S.year}`)}
+    ${invEvolHtml(isMes ? `${S.mes}-01` : `${S.year}-01-01`, isMes ? `${S.mes}-31` : `${S.year}-12-31`, isMes ? `en ${mesLargo(S.mes)}` : `en ${S.year}`)}
     ${isMes ? `<div class="kpis" style="margin-top:12px"><div class="kpi"><div class="lbl">Ahorro de ${esc(mesLargo(S.mes))}</div><div class="val ${cls(p.resultado[0])}">${eur(p.resultado[0], 0)}</div><div class="sub">ingresos − gastos</div></div><div class="kpi"><div class="lbl">Ingresos</div><div class="val">${eur(p.totalIngresos[0], 0)}</div></div><div class="kpi"><div class="lbl">Gastos</div><div class="val">${eur(p.totalGastos[0], 0)}</div><div class="sub">${p.imprevistos[0] ? `${eur(p.imprevistos[0], 0)} imprevistos` : 'sin imprevistos'}</div></div></div>` : ''}
     <p class="small muted">Toca una línea para ver sus movimientos. Los traspasos entre tus cuentas y las compras de bienes (piso, coche…) no aparecen aquí porque no son ni ingreso ni gasto. Lo que suben o bajan tus inversiones y los descuadres del cierre van aparte, debajo del ahorro: cambian tu patrimonio, pero no dicen nada de cómo has llevado el mes.</p>`;
   goAccount($('#inf')); crosshair($('#inf'));
@@ -1430,6 +1445,18 @@ const APL = [
   ['deudas', '🏛️', 'Deudas', 'capital devuelto', 'deuda nueva'],
   ['otros', '⚙️', 'Sin cuenta de banco', 'ajustes contables', 'gastos sin banco asignado (histórico)'],
 ];
+// «Tus inversiones»: sitio fijo, siempre aparte del ahorro, en PyG, Gráficos y Reporte
+function invEvolHtml(from, to, label, { compacto = false } = {}) {
+  const L = S.libro; const e = L.invEvol(from, to); if (!e) return '';
+  const pct = e.ini + Math.max(0, e.aportado) > 0 ? e.variacion / (e.ini + Math.max(0, e.aportado)) : null;
+  const sg = (v) => `${v > 0 ? '+' : ''}${eur(v, 0)}`;
+  const paso = (l, v, c = '') => `<div class="ie-paso"><span class="small muted">${l}</span><strong class="${c}">${v}</strong></div>`;
+  const det = !compacto && e.cuentas.length > 1 ? `<details class="small" style="margin-top:8px"><summary class="muted">Por cuenta</summary><table class="ie-t"><tr><th></th><th>Valían</th><th>Metido</th><th>Mercado</th><th>Valen</th></tr>${e.cuentas.map((x) => `<tr><td>${emojiFor(L.byCode[x.code])} ${esc(x.nombre)}</td><td>${eur(x.ini, 0)}</td><td>${sg(x.aportado)}</td><td class="${cls(x.variacion)}">${sg(x.variacion)}</td><td>${eur(x.fin, 0)}</td></tr>`).join('')}</table></details>` : '';
+  return `<div class="${compacto ? 'r-box' : 'card'} ie"><${compacto ? 'h2' : 'h3 style="margin:0 0 2px"'}>Tus inversiones ${esc(label)}</${compacto ? 'h2' : 'h3'}>
+    <p class="small muted" style="margin:0 0 8px">Aparte del ahorro: no es ingreso ni gasto, pero conviene verlo.</p>
+    <div class="ie-flow">${paso('Valían', eur(e.ini, 0))}<span class="ie-op">${e.aportado >= 0 ? '+' : '−'}</span>${paso(e.aportado >= 0 ? 'Has metido' : 'Has sacado', eur(Math.abs(e.aportado), 0))}<span class="ie-op">${e.variacion >= 0 ? '+' : '−'}</span>${paso('El mercado', `${eur(Math.abs(e.variacion), 0)}${pct !== null ? ` <small>(${e.variacion >= 0 ? '+' : '−'}${fmt(Math.abs(pct) * 100, 1)} %)</small>` : ''}`, cls(e.variacion))}<span class="ie-op">=</span>${paso('Valen', eur(e.fin, 0))}</div>${det}
+    ${!compacto ? '<p class="small muted" style="margin:8px 0 0">«El mercado» es lo que apuntas como revalorización en el cierre de saldos: entre cierre y cierre no se mueve.</p>' : ''}</div>`;
+}
 function aplicacionHtml(from, to, label) {
   const L = S.libro; const a = L.aplicacion(from, to); const inv = L.invertido(from, to);
   const lines = APL.filter(([k]) => Math.abs(a[k]) > 0.5);
@@ -1755,7 +1782,8 @@ async function viewGraficos() {
     }
     wf += wfRow(`= ${A >= 0 ? 'Ahorro' : 'Te has comido ahorro'}`, eur(A, 0), 0, A, A >= 0 ? v.s[2] : 'var(--neg)', '', I > 0 ? `${fmt((A / I) * 100, 0)} % de lo que entra` : '', true);
     // revalorizaciones y descuadres: fuera de la cascada, en una nota aparte al final
-    const ajHtml = Math.abs(ajNet) >= 0.5 ? `<p class="small muted wf-aparte">Aparte, sin contar en nada de lo anterior: ${[Math.abs(revNet) >= 0.5 ? `tus inversiones han ${revNet >= 0 ? 'subido' : 'bajado'} <strong>${eur(Math.abs(revNet), 0)}</strong> de valor` : '', Math.abs(descNet) >= 0.5 ? `descuadres del cierre por <strong>${eur(descNet, 0)}</strong>` : ''].filter(Boolean).join(' y ')}. Con todo, tu patrimonio ha cambiado ${eur(round2(A + ajNet), 0)}.</p>` : '';
+    const ajHtml = Math.abs(descNet) >= 0.5 ? `<p class="small muted wf-aparte">Aparte, sin contar en nada de lo anterior: descuadres del cierre de saldos por <strong>${eur(descNet, 0)}</strong>.</p>` : '';
+    const ieHtml = g.rev ? '' : invEvolHtml(from, to, 'en este periodo');
     const aplRows = APL_DEF.filter(([k]) => Math.abs(apl[k]) >= 0.5);
     const aplHtml = aplRows.length ? `<div class="wf-split"><div class="small muted" style="margin-bottom:4px">${R >= 0 ? 'Y ese ahorro está en:' : 'Y ha salido de:'}</div>${aplRows.map(([k, l]) => `<div class="wf-apl"><span>${esc(l)}</span><span class="wf-apl-bar"><span style="width:${Math.min(100, (Math.abs(apl[k]) / Math.max(...aplRows.map(([kk]) => Math.abs(apl[kk])))) * 100)}%"></span></span><strong class="${apl[k] < 0 ? 'neg' : ''}">${eur(apl[k], 0)}</strong></div>`).join('')}<div class="small muted" style="margin-top:4px">Suma ${eur(apl.total, 0)} = ${Math.abs(ajNet) >= 0.5 ? 'el resultado total' : 'el ahorro'} de arriba.</div></div>` : '';
 
@@ -1780,7 +1808,7 @@ async function viewGraficos() {
       </div>
       <div class="ggrid">
         <div class="card span2"><div class="row between"><h3>Cómo se reparte lo que entra</h3><span class="small muted">toca un tramo para ver su detalle</span></div>
-          <div class="wf">${wf}</div>${aplHtml}${ajHtml}</div>
+          <div class="wf">${wf}</div>${aplHtml}${ajHtml}</div>${ieHtml}
         <div class="card span2"><div class="row between"><h3>Entra y sale</h3><span class="small muted">por mes</span></div><div class="chartbox"><canvas id="g1"></canvas></div>
           <p class="small muted" style="margin-bottom:0">Los gastos van apilados con los mismos colores de arriba.${mesesES.length > mesesRango ? ' Los meses en claro quedan fuera del periodo elegido; salen para que tengas contexto.' : ''}</p></div>
         <div class="card" id="gwhere"><div class="row between"><h3>En qué se va${g.blq ? ` · ${esc(blqName[g.blq])}` : ''}</h3>${g.blq ? '<button class="gchip sm on" data-blq="' + esc(g.blq) + '">✕ todos</button>' : ''}</div>
@@ -1925,7 +1953,6 @@ async function infReporte() {
   if (sube) notas.push(`<strong>${esc(sube.nombre)}</strong> está un ${fmt(pct(sube.v, sube.med), 0)} % por encima de tu media (${eur(sube.v, 0)} frente a ${eur(sube.med, 0)}).`);
   const baja = cats.filter((c) => c.med > 20 && c.v < c.med * 0.8).sort((a, b) => (a.v - a.med) - (b.v - b.med))[0];
   if (baja) notas.push(`<strong>${esc(baja.nombre)}</strong> baja un ${fmt(Math.abs(pct(baja.v, baja.med)), 0)} % respecto a tu media.`);
-  if (Math.abs(p.ajustes.inv[0]) > 0.5) notas.push(`Aparte del ahorro, el valor de tus inversiones ha ${p.ajustes.inv[0] >= 0 ? 'subido' : 'bajado'} <strong>${eur(Math.abs(p.ajustes.inv[0]), 0)}</strong> (no cuenta como ingreso ni gasto).`);
   if (imp) notas.push(`Imprevistos: <strong>${eur(imp, 0)}</strong>${fondo !== null ? `; en tu fondo quedan ${eur(fondo, 0)}${impMed ? ` (≈ ${fmt(fondo / impMed, 0)} meses de imprevistos medios)` : ''}` : ''}.`);
   const pasados = pres.filter((x) => x.real > x.asignado);
   if (pres.length) notas.push(pasados.length ? `Límites superados: ${pasados.map((x) => `<strong>${esc(x.nombre)}</strong> (${eur(x.real - x.asignado, 0)} de más)`).join(', ')}.` : `Has respetado los ${pres.length} límites por categoría.`);
@@ -1966,6 +1993,28 @@ async function infReporte() {
         </div>
         <div class="r-box"><h2>En qué se ha ido</h2><table class="r-t"><tr><th>Categoría</th><th></th><th class="n">Mes</th><th class="n">Media 12m</th><th class="n">Dif.</th></tr>
           ${cats.slice(0, 8).map((c) => { const d = c.v - c.med; return `<tr><td>${emojiFor(L.byCode[c.code])} ${esc(c.nombre)}</td><td class="r-bars">${bar(c.v, maxC)}${bar(c.med, maxC, 'med')}</td><td class="n"><strong>${eur(c.v, 0)}</strong></td><td class="n muted">${eur(c.med, 0)}</td><td class="n ${Math.abs(d) < 5 ? 'muted' : d > 0 ? 'neg' : 'pos'}">${Math.abs(d) < 0.5 ? '–' : `${d > 0 ? '+' : ''}${eur(d, 0)}`}</td></tr>`; }).join('') || '<tr><td class="muted">Sin gastos</td></tr>'}</table></div>
+      </section>
+
+      <section class="r-page">
+        <header class="r-head sm"><div><div class="r-kicker">Financito · reporte mensual</div><h1>${esc(titulo)} · el mes en detalle</h1></div></header>
+        <div class="r-box"><h2>Pérdidas y ganancias</h2><table class="r-t r-pyg"><tr><th></th><th class="n">${esc(MESES_LARGOS_[Number(m.slice(5)) - 1])}</th><th class="n">Mes ant.</th><th class="n">Media 12m</th><th class="n">Año</th></tr>
+          ${(() => {
+            const c4 = (v, neg = false) => [v[0], v[1], avg(v), v[YTD]].map((x) => `<td class="n ${neg && x < -0.5 ? 'neg' : ''}">${Math.abs(x) < 0.5 ? '–' : eur(x, 0)}</td>`).join('');
+            const lin = (r) => `<tr><td class="r-ind">${esc(r.nombre)}</td>${c4(r.values)}</tr>`;
+            const tot = (list) => p.cols.map((_, i) => list.reduce((t, r) => t + r.values[i], 0));
+            const BL = [['fijos', 'Gastos fijos'], ['variables', 'Gastos variables'], ['imprevistos', 'Imprevistos'], ['financieros', 'Hipoteca, amortizaciones y otros']];
+            const vivo = (r) => Math.abs(r.values[0]) > 0.5 || Math.abs(r.values[1]) > 0.5 || Math.abs(avg(r.values)) > 0.5;
+            const hayAj = [p.ajustes.inv, p.ajustes.desc].some((v) => [v[0], v[1], v[YTD]].some((x) => Math.abs(x) > 0.5));
+            return `<tr class="r-sec"><td>Ingresos</td>${c4(p.totalIngresos)}</tr>${p.ingresos.filter(vivo).map(lin).join('')}
+              ${BL.map(([k, l]) => { const list = p.gastos.filter((r) => r.bloque === k && vivo(r)); return list.length ? `<tr class="r-sec"><td>${l}</td>${c4(tot(p.gastos.filter((r) => r.bloque === k)))}</tr>${list.map(lin).join('')}` : ''; }).join('')}
+              <tr class="r-sec"><td>Total gastos</td>${c4(p.totalGastos)}</tr>
+              <tr class="r-tot"><td>Ahorro (ingresos − gastos)</td>${c4(p.resultado, true)}</tr>
+              <tr><td class="r-ind">Ahorro sin contar imprevistos</td>${c4(p.resultado.map((v, i) => v + p.imprevistos[i]), true)}</tr>
+              ${hayAj ? `<tr class="r-sec r-aparte"><td colspan="5">Aparte: no es cosa tuya</td></tr>
+              <tr><td class="r-ind">± Variación de inversiones</td>${c4(p.ajustes.inv, true)}</tr><tr><td class="r-ind">± Descuadres del cierre</td>${c4(p.ajustes.desc, true)}</tr>
+              <tr><td class="r-ind">= Cambio total de tu patrimonio</td>${c4(p.resultadoTotal, true)}</tr>` : ''}`;
+          })()}</table></div>
+        ${invEvolHtml(`${m}-01`, `${m}-31`, `en ${MESES_LARGOS_[Number(m.slice(5)) - 1]}`, { compacto: true })}
       </section>
 
       <section class="r-page">
