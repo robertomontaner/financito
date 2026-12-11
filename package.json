@@ -1,0 +1,7 @@
+{
+  "name": "financito",
+  "private": true,
+  "type": "module",
+  "description": "Contabilidad personal de doble partida. Sin build: este fichero solo sirve para las pruebas.",
+  "scripts": { "test": "node --test tests/*.test.js" }
+}

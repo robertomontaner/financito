@@ -1,0 +1,11 @@
+name: Pruebas
+on: [push, pull_request]
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node --check js/app.js && node --check js/model.js && node --check js/importar.js && node --check js/store.js && node --check js/revision.js && node --check js/calc.js
+      - run: npm test

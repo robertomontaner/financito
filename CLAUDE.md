@@ -179,7 +179,9 @@ Las líneas son aproximadas. Busca por el nombre de la función.
 
 ## Cómo probar
 
-No hay tests automáticos. Se prueba con Playwright, que ya está instalado en el contenedor, sobre el **modo demo**:
+**Pruebas automáticas del motor** (`npm test` = `node --test tests/*.test.js`, Node 22, sin dependencias): `tests/libro.js` monta un libro inventado con fechas fijas; `motor.test.js` (saldos, PyG sin ajustes, aplicación del ahorro, balance, inversiones, salud, automáticos, pendientes, gastos compartidos, previsión), `importar.test.js` (conciliar, reimportar sin duplicar, conceptos, revisión) y `store.test.js` (conflicto al guardar, con una hoja simulada). **Hay que pasarlas antes de cada push** y añadir una prueba cuando se toque un cálculo; GitHub las ejecuta en cada push (`.github/workflows/pruebas.yml`). `package.json` solo existe para esto (`"type": "module"`).
+
+La interfaz no tiene pruebas automáticas: se prueba con Playwright, que ya está instalado en el contenedor, sobre el **modo demo**:
 
 ```bash
 cd financito && (python3 -m http.server 8766 >/dev/null 2>&1 &) ; sleep 1
