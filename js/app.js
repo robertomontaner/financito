@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { auth, AuthError, ConflictError, SheetsStore, LocalStore, PruebaStore } from './store.js';
+import { auth, AuthError, ConflictError, SheetsStore, LocalStore, PruebaStore, OfflineStore, cacheDb, cola } from './store.js';
 import { revisar, NIVEL } from './revision.js';
 import { initCalc, viewCalc } from './calc.js';
 import {
@@ -21,6 +21,7 @@ function toast(msg, ms = 2400) {
 }
 // aviso con botón «Deshacer» durante unos segundos
 function toastUndo(msg, undo, ms = 8000) {
+  if (S.store?.kind === 'offline') { toast(`${msg} · sin conexión: se enviará al volver la red`, 4000); return; } // sin red no se puede deshacer
   const t = $('#toast'); t.innerHTML = `<span>${esc(msg)}</span><button type="button">Deshacer</button>`; t.classList.add('on', 'act');
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('on', 'act'), ms);
   $('button', t).onclick = async () => { clearTimeout(toast._t); t.classList.remove('on', 'act'); try { await undo(); await reload(); render(); toast('Deshecho'); } catch (e) { fail(e); } };
@@ -153,6 +154,8 @@ const isGasto = (c) => c.tipo === 'gasto' && !SYS.has(c.codigo);
 const isIngreso = (c) => c.tipo === 'ingreso' && !SYS.has(c.codigo);
 
 // ---------------- datos ----------------
+// la cola se manda antes de la primera carga, para que los automáticos y los duplicados se calculen ya con ella
+async function sincronizarColaAntes() { if (cola.n()) { const n = await cola.enviar(S.store); if (n) S.colaMsg = n; } }
 async function reload({ automations = false } = {}) {
   const db = await S.store.load();
   if (S.libro) S.libro.set(db); else S.libro = new Libro(db);
@@ -168,7 +171,8 @@ async function reload({ automations = false } = {}) {
     if (dup.length) { await S.store.update('Diario', dup.map((r) => ({ ...r, borrado: 1 }))); S.libro.set(await S.store.load()); }
     await migrar();
   }
-  refreshBell(); pintarFranjaPrueba();
+  if (S.store.kind === 'google') cacheDb.save(S.libro.db);
+  refreshBell(); pintarFranjaPrueba(); pintarFranjaOffline();
 }
 
 // crea las cuentas puente (pendiente de cobro / de pago / me deben) la primera vez que hacen falta
@@ -271,6 +275,7 @@ async function boot() {
   if (mode === 'demo') { S.store = new LocalStore(); return start(); }
   if (mode === 'google' || red?.ok) {
     LS.set('mode', 'google');
+    if (!navigator.onLine && cacheDb.has()) return startOffline();
     if (!auth.token()) {
       const recentFail = Date.now() - Number(LS.get('silent_fail') || 0) < 60000;
       if (auth.wasLogged() && CONFIG.GOOGLE_CLIENT_ID && !recentFail) { auth.login('none'); return; }
@@ -281,18 +286,32 @@ async function boot() {
       const id = await S.store.findSheet();
       if (!id) return renderCreate();
       return start();
-    } catch (e) { return fail(e); }
+    } catch (e) { if (sinRed(e) && cacheDb.has()) return startOffline(); return fail(e); }
   }
   renderLogin();
 }
 
+// ---------- sin conexión ----------
+const sinRed = (e) => e instanceof TypeError || /Failed to fetch|NetworkError|Load failed/i.test(String(e?.message || e));
+function startOffline() { S.store = new OfflineStore(); return start(); }
+function pintarFranjaOffline() {
+  let bar = $('#offline-bar');
+  if (S.store?.kind !== 'offline') { bar?.remove(); return; }
+  if (!bar) { bar = document.createElement('div'); bar.id = 'offline-bar'; view().before(bar); }
+  const n = cola.n(); const t = cacheDb.cuando();
+  bar.innerHTML = `<div class="pb-in off"><span class="grow">📴 <strong>Sin conexión</strong> · puedes apuntar; se enviará al volver la red${n ? ` · <strong>${n}</strong> en cola` : ''}${t ? ` · datos del ${new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}` : ''}</span><button class="btn sm" id="offretry">Reintentar</button></div>`;
+  $('#offretry').onclick = () => location.reload();
+}
+window.addEventListener('online', () => { if (S.store?.kind === 'offline') location.reload(); });
 async function start() {
   try {
     view().innerHTML = '<div class="center muted pad"><span class="spin"></span> Cargando tu libro…</div>';
-    await reload({ automations: true });
+    if (S.store.kind === 'google') { try { await sincronizarColaAntes(); } catch (e) { if (sinRed(e) && cacheDb.has()) { S.store = new OfflineStore(); } else throw e; } }
+    try { await reload({ automations: S.store.kind !== 'offline' }); } catch (e) { if (S.store.kind === 'google' && sinRed(e) && cacheDb.has()) { S.store = new OfflineStore(); await reload(); } else throw e; }
     $('#nav').hidden = false;
     window.addEventListener('hashchange', render);
-    if (LS.get('mode') === 'google') keepSession();
+    if (S.store.kind === 'google') keepSession();
+    if (S.colaMsg) { const n = S.colaMsg; S.colaMsg = 0; setTimeout(() => toast(`✓ Enviado${n > 1 ? 's' : ''} ${n} apunte${n > 1 ? 's' : ''} que hiciste sin conexión`, 5000), 600); }
     if (!location.hash || location.hash === '#') location.hash = '#/inicio'; else render();
   } catch (e) { fail(e); }
 }
@@ -675,7 +694,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 58; // la misma que CACHE en sw.js
+const VERSION = 59; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
@@ -864,9 +883,14 @@ function viewApuntar() {
     const parte = dev ? { ...newEntry({ fecha: row.fecha, concepto: `${row.concepto || L.nombre(row.debe)} (parte que me deben)`, debe: CTA.meDeben, haber: row.haber, importe: dev, clase: 'traspaso', notas: `Pagué ${eur(importeV)} en total` }), asiento: row.asiento } : null;
     const btn = $('button[type=submit]', form); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
     try {
+      if (S.store.kind === 'google' && !navigator.onLine && cacheDb.has()) { S.store = new OfflineStore(); await reload(); }
       if (parte) await asegurarCuentas(CTA.meDeben);
       if (vence) await asegurarCuentas(CTA.cobrar, CTA.pagar);
-      await S.store.add('Diario', parte ? [row, parte] : [row]);
+      try { await S.store.add('Diario', parte ? [row, parte] : [row]); } catch (e1) {
+        // se cayó la red justo al guardar: a la cola de este dispositivo, y seguimos sin conexión
+        if (S.store.kind !== 'google' || !sinRed(e1) || !cacheDb.has()) throw e1;
+        S.store = new OfflineStore(); await S.store.add('Diario', parte ? [row, parte] : [row]);
+      }
       if (t === 'activo' && f.amortizar.checked) {
         const vida = Math.round(num(f.vida.value) * 12);
         if (vida > 0) await S.store.add('Activos', [{ id: uid(), nombre: row.concepto || L.nombre(row.debe), cuenta: row.debe, fecha_alta: row.fecha, valor: importeV, vida_meses: vida, residual: num(f.residual.value), activo: 1 }]);

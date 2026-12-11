@@ -224,6 +224,49 @@ export class LocalStore {
   reset() { LS.del('demo_db'); this._mem = null; }
 }
 
+// ---------- sin conexión ----------
+// Copia de la última carga (para poder abrir la app sin red) y cola de lo apuntado sin conexión.
+// Sin red solo se puede AÑADIR (movimientos y cuentas puente): editar o borrar podría pisar cambios de otro dispositivo.
+export const cacheDb = {
+  save(db) { try { LS.set('cache_db', JSON.stringify(Object.fromEntries(Object.keys(TABLES).map((t) => [t, (db[t] || []).map(({ _row, ...r }) => r)])))); LS.set('cache_db_t', String(Date.now())); } catch { /* sin sitio */ } },
+  read() { try { return JSON.parse(LS.get('cache_db') || 'null'); } catch { return null; } },
+  has() { return !!LS.get('cache_db'); },
+  cuando() { return Number(LS.get('cache_db_t') || 0); },
+};
+export const cola = {
+  get() { try { return JSON.parse(LS.get('cola') || '[]'); } catch { return []; } },
+  push(table, rows) { const q = cola.get(); q.push({ table, rows: rows.map(({ _row, ...r }) => r) }); LS.set('cola', JSON.stringify(q)); },
+  n() { return cola.get().reduce((t, x) => t + x.rows.length, 0); },
+  clear() { LS.del('cola'); },
+  // manda la cola a la hoja real, sin repetir lo que ya esté (por id, o por código en Cuentas)
+  async enviar(real) {
+    const q = cola.get(); if (!q.length) return 0;
+    const db = await real.load(); let n = 0;
+    for (const t of ['Cuentas', 'Diario']) {
+      const key = t === 'Cuentas' ? 'codigo' : 'id'; const hay = new Set((db[t] || []).map((o) => String(o[key])));
+      const rows = q.filter((x) => x.table === t).flatMap((x) => x.rows).filter((o) => !hay.has(String(o[key])) && (hay.add(String(o[key])) || true));
+      if (rows.length) { await real.add(t, rows); n += rows.length; }
+    }
+    cola.clear(); return n;
+  },
+};
+export class OfflineStore {
+  constructor() { this.kind = 'offline'; }
+  sheetUrl() { return null; }
+  async load() {
+    const db = structuredClone(cacheDb.read()); if (!db) throw new Error('No hay copia guardada en este dispositivo para trabajar sin conexión.');
+    for (const t of Object.keys(TABLES)) db[t] ??= [];
+    for (const { table, rows } of cola.get()) db[table].push(...rows.map((r) => ({ ...r })));
+    for (const t of Object.keys(TABLES)) db[t].forEach((o, i) => { o._row = i + 2; });
+    return db;
+  }
+  async add(table, objs) {
+    if (!['Diario', 'Cuentas'].includes(table)) throw new Error('Sin conexión solo se pueden apuntar movimientos. Lo demás, cuando vuelva la red.');
+    cola.push(table, objs);
+  }
+  async update() { throw new Error('Sin conexión no se puede editar ni borrar: lo nuevo sí se guarda y se envía al volver la red.'); }
+}
+
 // ---------- modo pruebas ----------
 // Una copia de tus datos reales en este navegador. Puedes importar, borrar o cambiar lo que quieras:
 // nada llega a tu hoja hasta que pulses «Pasar a mi hoja» (o se descarta al salir).

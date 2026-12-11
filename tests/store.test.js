@@ -32,3 +32,22 @@ test('guardar: si la fila cambió en otro dispositivo, no se pisa', async () => 
   const db2 = await st.load(); await st.update('Diario', [{ ...db2.Diario[1], concepto: 'Pan integral' }]);
   assert.equal(hoja.Diario[2][3], 'Pan integral');
 });
+
+// ---- sin conexión: copia local y cola
+test('sin conexión: lo apuntado va a una cola, se ve al instante y se envía una sola vez', async () => {
+  const mem = new Map(); globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+  const { cacheDb, cola, OfflineStore } = await import('../js/store.js');
+  const { st, hoja } = hojaFalsa(); const add = st.add?.bind(st);
+  st.add = async (t, rows) => { for (const o of rows) hoja[t].push(TABLES[t].map((k) => o[k] ?? '')); };
+  cacheDb.save(await st.load());
+  const off = new OfflineStore();
+  await off.add('Diario', [{ id: 'q1', asiento: 'q1', fecha: '2026-12-05', concepto: 'Sin red', debe: '600', haber: '5721', importe: 7 }]);
+  assert.equal(cola.n(), 1);
+  assert.ok((await off.load()).Diario.some((r) => r.id === 'q1'), 'se ve aunque no haya red');
+  await assert.rejects(() => off.update('Diario', [{}]), /Sin conexión/);
+  assert.equal(await cola.enviar(st), 1); assert.equal(cola.n(), 0);
+  assert.equal(hoja.Diario.filter((r) => r[0] === 'q1').length, 1);
+  cola.push('Diario', [{ id: 'q1', concepto: 'repetido' }]); // si se quedó a medias y se reintenta, no duplica
+  assert.equal(await cola.enviar(st), 0); assert.equal(hoja.Diario.filter((r) => r[0] === 'q1').length, 1);
+  void add;
+});

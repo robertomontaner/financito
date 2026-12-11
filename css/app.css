@@ -706,3 +706,7 @@ p .tip-i { margin: 0 2px; cursor: default; }
 .r-box.ie .ie-paso strong { font-size: 15px; }
 .prev summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; } .prev summary::-webkit-details-marker { display: none; } .prev summary::after { content: '›'; color: var(--muted); } .prev[open] summary::after { content: '⌄'; }
 .prev { margin-bottom: 12px; }
+#offline-bar { padding: 8px 12px 0; max-width: 1180px; margin: 0 auto; }
+#offline-bar .pb-in { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; background: #e8edf3; color: #2c3e55; border: 1px dashed #8fa3bd; border-radius: 12px; padding: 8px 10px; font-size: 13.5px; }
+@media (prefers-color-scheme: dark) { #offline-bar .pb-in { background: #1f2a38; color: #c5d3e6; border-color: #4b5f7a; } }
+@media print { #offline-bar { display: none !important; } }
