@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { auth, AuthError, SheetsStore, LocalStore, PruebaStore } from './store.js';
+import { auth, AuthError, ConflictError, SheetsStore, LocalStore, PruebaStore } from './store.js';
 import { revisar, NIVEL } from './revision.js';
 import {
   Libro, TABLES, CLASES, uid, round2, num, truthy, todayISO, ym, addMonths, eur, fmt, MESES, mesLargo, normDate, cuadroPrestamo, participacion, pad, kindOf, KIND_LABEL, displayGroup, nextCode, lastDay, monthsBetween,
@@ -15,12 +15,22 @@ const LS = { get: (k) => { try { return localStorage.getItem(k); } catch { retur
 const view = () => $('#view');
 
 function toast(msg, ms = 2400) {
-  const t = $('#toast'); t.textContent = msg; t.classList.add('on');
-  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('on'), ms);
+  const t = $('#toast'); t.textContent = msg; t.classList.remove('act'); t.classList.add('on');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('on', 'act'), ms);
+}
+// aviso con botón «Deshacer» durante unos segundos
+function toastUndo(msg, undo, ms = 8000) {
+  const t = $('#toast'); t.innerHTML = `<span>${esc(msg)}</span><button type="button">Deshacer</button>`; t.classList.add('on', 'act');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('on', 'act'), ms);
+  $('button', t).onclick = async () => { clearTimeout(toast._t); t.classList.remove('on', 'act'); try { await undo(); await reload(); render(); toast('Deshecho'); } catch (e) { fail(e); } };
 }
 function fail(e) {
   console.error(e);
   if (e instanceof AuthError) { renderReconnect(); return; }
+  if (e instanceof ConflictError) { // no se ha guardado nada: se recarga para ver la versión buena
+    reload().then(() => { closeModal(); render(); toast('Ese dato cambió en otro dispositivo. He recargado: revisa y repite el cambio.', 7000); }).catch((x) => toast(`Error: ${x.message || x}`, 5000));
+    return;
+  }
   toast(`Error: ${e.message || e}`, 5000);
 }
 const cls = (n) => (n < -0.004 ? 'neg' : n > 0.004 ? 'pos' : '');
@@ -399,6 +409,15 @@ async function notificarRecordatorios() {
   } catch { /* las notificaciones son un extra */ }
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') notificarRecordatorios(); });
+// al volver a la app tras un rato, se recargan los datos (por si apuntaste algo desde otro dispositivo), salvo que estés a medias de algo
+let _oculto = 0;
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) { _oculto = Date.now(); return; }
+  if (!_oculto || Date.now() - _oculto < 60e3 || !S.libro || S.store?.kind !== 'google' || !auth.token()) return;
+  const r = (location.hash.replace(/^#\/?/, '').split('/')[0]) || 'inicio';
+  if (!['inicio', 'mes', 'diario', 'graficos'].includes(r) || $('#modal-root').children.length || $('#picker-root').children.length || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
+  try { await reload(); render(); } catch (e) { console.warn(e); }
+});
 
 const avisos = () => S.libro.porConfirmar().length + (cierrePendiente() ? 1 : 0) + S.libro.recordatoriosPendientes().length;
 function refreshBell() { const b = $('#bell'); if (!b || !S.libro) return; notificarRecordatorios(); const n = avisos(); b.querySelector('.badge')?.remove(); if (n) b.insertAdjacentHTML('beforeend', `<span class="badge">${n}</span>`); }
@@ -556,7 +575,7 @@ function infRevision() {
   $$('[data-ok]', box).forEach((b) => { b.onclick = () => { const set = revOk(); set.add(vivos[Number(b.dataset.ok)].key); guardarOk(set); }; });
   $$('[data-unok]', box).forEach((b) => { b.onclick = () => { const set = revOk(); set.delete(ok[Number(b.dataset.unok)].key); guardarOk(set); }; });
   $$('[data-ed]', box).forEach((b) => { b.onclick = () => editEntry(b.dataset.ed); });
-  $$('[data-del]', box).forEach((b) => { b.onclick = async () => { const r = byId.get(b.dataset.del); if (!r || !confirm(`¿Borrar «${r.concepto}» (${eur(r.importe)}, ${r.fecha})?`)) return; try { await updateRows('Diario', [{ ...r, borrado: 1 }]); toast('Borrado'); infRevision(); } catch (e) { fail(e); } }; });
+  $$('[data-del]', box).forEach((b) => { b.onclick = async () => { const r = byId.get(b.dataset.del); if (!r || !confirm(`¿Borrar «${r.concepto}» (${eur(r.importe)}, ${r.fecha})?`)) return; try { await updateRows('Diario', [{ ...r, borrado: 1 }]); infRevision(); toastUndo(`Borrado: ${r.concepto || 'movimiento'}`, () => S.store.update('Diario', [r])); } catch (e) { fail(e); } }; });
   $$('[data-rec]', box).forEach((b) => { b.onclick = () => editRecurrente(b.dataset.rec); });
   $$('[data-conf]', box).forEach((b) => { b.onclick = abrirConfirmar; });
   $$('[data-cz]', box).forEach((b) => { b.onclick = () => { S.informe = 'cuadre'; viewInformes(); }; });
@@ -711,7 +730,7 @@ function viewApuntar() {
       }
       LS.set(`last_${t}_debe`, row.debe); LS.set(`last_${t}_haber`, row.haber);
       await reload({ automations: t === 'activo' });
-      toast(`Apuntado: ${row.concepto || L.nombre(row.debe)} · ${eur(importeV)}`);
+      toastUndo(`Apuntado: ${row.concepto || L.nombre(row.debe)} · ${eur(importeV)}`, async () => { const x = S.libro.rows.find((o) => String(o.id) === String(row.id)); if (x) await S.store.update('Diario', [{ ...x, borrado: 1 }]); }, 6000);
       viewApuntar();
     } catch (err) { btn.disabled = false; btn.textContent = 'Guardar'; fail(err); }
   };
@@ -733,8 +752,8 @@ function editEntry(id) {
   const auto = r.origen && r.origen !== 'manual' && r.origen !== 'importado' && r.origen !== 'demo' ? `<div class="hint" style="margin-bottom:10px">Generado automáticamente (${esc(r.origen.split(':')[0])}). Si lo borras no se vuelve a generar.</div>` : '';
   formModal({
     title: 'Editar movimiento', fields, values: r, extra: auto,
-    onSave: async (d) => updateRows('Diario', [{ ...r, ...d, importe: round2(d.importe) }]),
-    onDelete: async () => updateRows('Diario', [{ ...r, borrado: 1 }]),
+    onSave: async (d) => { await updateRows('Diario', [{ ...r, ...d, importe: round2(d.importe) }]); setTimeout(() => toastUndo('Cambio guardado', () => S.store.update('Diario', [r]))); },
+    onDelete: async () => { await updateRows('Diario', [{ ...r, borrado: 1 }]); setTimeout(() => toastUndo(`Borrado: ${r.concepto || 'movimiento'}`, () => S.store.update('Diario', [r]))); },
   });
 }
 

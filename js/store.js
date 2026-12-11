@@ -64,10 +64,13 @@ export const auth = {
 };
 
 export class AuthError extends Error {}
+// la fila que ibas a guardar ha cambiado en la hoja desde que la cargaste (otro dispositivo o edición a mano)
+export class ConflictError extends Error {}
 
 // ---------- utilidades de tabla ----------
 const colLetter = (n) => { let s = ''; n += 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
 const toRow = (table, obj) => TABLES[table].map((k) => (obj[k] === undefined || obj[k] === null ? '' : obj[k]));
+const firma = (table, v) => TABLES[table].map((_, j) => String(v?.[j] ?? '')).join('\u241f');
 const fromRows = (table, values) => {
   const [header, ...rows] = values || [];
   const cols = header && header.length ? header : TABLES[table];
@@ -158,8 +161,12 @@ export class SheetsStore {
       if (head.length < TABLES[t].length && head.every((h, j) => h === TABLES[t][j])) { vals[0] = TABLES[t]; r.valueRanges[i].values = vals; fixes.push({ range: `${t}!A1`, values: [TABLES[t]] }); }
     });
     if (fixes.length) await this.api(`https://sheets.googleapis.com/v4/spreadsheets/${this.sheetId}/values:batchUpdate`, { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data: fixes }) });
-    const db = {};
-    Object.keys(TABLES).forEach((t, i) => { db[t] = fromRows(t, r.valueRanges[i].values); });
+    const db = {}; this._snap = {};
+    Object.keys(TABLES).forEach((t, i) => {
+      db[t] = fromRows(t, r.valueRanges[i].values);
+      // foto de cada fila tal como se cargó, para detectar cambios hechos desde otro dispositivo antes de escribir encima
+      this._snap[t] = new Map((r.valueRanges[i].values || []).map((v, k) => [k + 1, firma(t, v)]));
+    });
     return db;
   }
 
@@ -174,9 +181,21 @@ export class SheetsStore {
     const list = Array.isArray(objs) ? objs : [objs];
     const data = list.filter((o) => o._row).map((o) => ({ range: `${table}!A${o._row}:${colLetter(TABLES[table].length - 1)}${o._row}`, values: [toRow(table, o)] }));
     if (!data.length) return;
+    // antes de escribir: ¿siguen esas filas como cuando las cargaste?
+    const snap = this._snap?.[table];
+    if (snap) {
+      const q = data.map((d) => `ranges=${encodeURIComponent(d.range)}`).join('&');
+      const now = await this.api(`https://sheets.googleapis.com/v4/spreadsheets/${this.sheetId}/values:batchGet?${q}&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`);
+      const filas = list.filter((o) => o._row);
+      for (let i = 0; i < filas.length; i++) {
+        const antes = snap.get(filas[i]._row);
+        if (antes !== undefined && firma(table, now.valueRanges[i].values?.[0] || []) !== antes) throw new ConflictError('Ese dato ha cambiado en otro dispositivo mientras lo tenías abierto');
+      }
+    }
     await this.api(`https://sheets.googleapis.com/v4/spreadsheets/${this.sheetId}/values:batchUpdate`, {
       method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data }),
     });
+    if (snap) list.filter((o) => o._row).forEach((o) => snap.set(o._row, firma(table, toRow(table, o))));
   }
 }
 

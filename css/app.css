@@ -660,3 +660,5 @@ p .tip-i { margin: 0 2px; cursor: default; }
 .aj-back { margin: 2px 0 -4px; }
 .ix-con-in { flex: 1; min-width: 0; font: inherit; font-size: 14px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); }
 .iconbtn.sm { width: 28px; height: 28px; font-size: 14px; }
+#toast.act { pointer-events: auto; display: flex; gap: 12px; align-items: center; }
+#toast.act button { font: inherit; font-weight: 600; background: none; border: 0; color: inherit; text-decoration: underline; cursor: pointer; padding: 2px 0; }
