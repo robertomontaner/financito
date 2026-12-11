@@ -662,3 +662,20 @@ p .tip-i { margin: 0 2px; cursor: default; }
 .iconbtn.sm { width: 28px; height: 28px; font-size: 14px; }
 #toast.act { pointer-events: auto; display: flex; gap: 12px; align-items: center; }
 #toast.act button { font: inherit; font-weight: 600; background: none; border: 0; color: inherit; text-decoration: underline; cursor: pointer; padding: 2px 0; }
+
+/* habituales y salud */
+.habit-h { display: flex; justify-content: space-between; align-items: center; margin: 10px 2px 6px; }
+.linkbtn { background: none; border: 0; color: var(--accent, #14614a); font: inherit; cursor: pointer; padding: 0; text-decoration: underline; }
+.habit { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 6px; scrollbar-width: none; }
+.habit::-webkit-scrollbar { display: none; }
+.habit button { flex: 0 0 auto; display: grid; grid-template-columns: auto auto; column-gap: 6px; align-items: center; text-align: left; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; max-width: 190px; }
+.habit .pk-ic { grid-row: span 2; font-size: 20px; }
+.habit .hb-t { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.habit .hb-s { font-size: 12px; opacity: .7; }
+.salud details { border-top: 1px solid var(--line); padding: 9px 0; }
+.salud details:first-child { border-top: 0; padding-top: 2px; }
+.salud summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; }
+.salud summary::-webkit-details-marker { display: none; }
+.salud p { margin: 6px 0 0 20px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); flex: 0 0 auto; }
+.dot.ok { background: #2e9e6b; } .dot.warn { background: #d99a1c; } .dot.neg { background: #d2503f; }

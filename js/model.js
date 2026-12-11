@@ -443,6 +443,40 @@ export class Libro {
     return { month, activo, pasivo, pn, resultado, totalActivo, totalPasivo, totalPN, patrimonioNeto: round2(totalActivo - totalPasivo), descuadre: round2(totalActivo - totalPasivo - totalPN) };
   }
 
+  // ---------- salud financiera ----------
+  // Ratios sobre los últimos meses completos (hasta 12) y la foto de hoy. Las revalorizaciones y los descuadres no cuentan.
+  salud(hoy = todayISO()) {
+    const mes = ym(hoy); const AJ = new Set(['659', '759', '663', '763']);
+    const meses = Array.from({ length: 12 }, (_, i) => addMonths(mes, -(i + 1)));
+    const por = Object.fromEntries(meses.map((m) => [m, { ing: 0, gas: 0, fij: 0 }]));
+    for (const r of this.activeRows) {
+      const b = por[ym(r.fecha)]; if (!b) continue;
+      for (const [code, side] of [[r.debe, 'd'], [r.haber, 'h']]) {
+        if (AJ.has(code)) continue; const t = this.tipo(code);
+        if (t === 'ingreso') b.ing += side === 'h' ? r.importe : -r.importe;
+        if (t === 'gasto') { const v = side === 'd' ? r.importe : -r.importe; b.gas += v; if (this.bloque(code, r.clase === 'imprevisto') === 'fijos') b.fij += v; }
+      }
+    }
+    const con = meses.filter((m) => por[m].ing || por[m].gas); const n = con.length;
+    const sum = (k) => con.reduce((t, m) => t + por[m][k], 0);
+    const ing = sum('ing'); const gas = sum('gas'); const fij = sum('fij');
+    const gastoMes = n ? gas / n : 0;
+    const liquido = this.inicio ? round2(this.cuentas.filter((c) => kindOf(c) === 'dinero' && !this.isInv(c.codigo)).reduce((t, c) => t + this.balanceToDate(c.codigo, hoy), 0)) : null;
+    const invertido = this.inicio ? round2(this.cuentas.filter((c) => this.isInv(c.codigo)).reduce((t, c) => t + this.balanceToDate(c.codigo, hoy), 0)) : null;
+    const bal = this.inicio ? this.balance(mes) : null;
+    const desde = this.inicio ? [ym(this.inicio), addMonths(mes, -12)].sort().pop() : null;
+    const pnAntes = desde && desde < mes ? this.balance(desde).patrimonioNeto : null;
+    return {
+      meses: n, ingresoMes: n ? round2(ing / n) : 0, gastoMes: round2(gastoMes),
+      tasaAhorro: ing > 0 ? (ing - gas) / ing : null,
+      colchon: liquido !== null && gastoMes > 0 ? liquido / gastoMes : null, liquido,
+      fijos: ing > 0 ? fij / ing : null,
+      deuda: bal && bal.totalActivo > 0 ? bal.totalPasivo / bal.totalActivo : null,
+      libertad: invertido !== null && gastoMes > 0 ? (invertido * 0.04) / (gastoMes * 12) : null, invertido,
+      patrimonio: bal ? bal.patrimonioNeto : null, patrimonioVar: bal && pnAntes !== null ? round2(bal.patrimonioNeto - pnAntes) : null, desde,
+    };
+  }
+
   // ---------- gastos para estadística ----------
   gastoMes(month, { incluirImprevistos = false } = {}) {
     const out = {}; let total = 0;

@@ -419,7 +419,13 @@ document.addEventListener('visibilitychange', async () => {
   try { await reload(); render(); } catch (e) { console.warn(e); }
 });
 
-const avisos = () => S.libro.porConfirmar().length + (cierrePendiente() ? 1 : 0) + S.libro.recordatoriosPendientes().length;
+// el informe del mes anterior «llega» el día 1 y se queda en la campanita hasta que lo abres
+function reportePendiente() {
+  const L = S.libro; const prev = addMonths(ym(todayISO()), -1);
+  if (L.config.reporte_visto >= prev || !L.activeRows.some((r) => ym(r.fecha) === prev && r.clase !== 'apertura')) return null;
+  return prev;
+}
+const avisos = () => S.libro.porConfirmar().length + (cierrePendiente() ? 1 : 0) + S.libro.recordatoriosPendientes().length + (reportePendiente() ? 1 : 0);
 function refreshBell() { const b = $('#bell'); if (!b || !S.libro) return; notificarRecordatorios(); const n = avisos(); b.querySelector('.badge')?.remove(); if (n) b.insertAdjacentHTML('beforeend', `<span class="badge">${n}</span>`); }
 function abrirConfirmar() {
   const L = S.libro; const list = L.porConfirmar(); const cierre = cierrePendiente();
@@ -431,11 +437,14 @@ function abrirConfirmar() {
   const recs = L.recordatoriosPendientes();
   const recHtml = recs.length ? `<h3 style="margin:4px 0 6px">⏰ Recordatorios</h3><ul class="list cf-list">${recs.map((r) => `<li><span class="pk-ic">⏰</span><div class="grow"><div class="t">${esc(r.texto)}</div><div class="s">${esc(shortDate(r.fecha))}${r.repetir ? ` · ${esc(REPETIR[r.repetir] || r.repetir)}` : ''}${r.notas ? ` · ${esc(r.notas)}` : ''}</div></div>
     <div class="cf-btns"><button class="btn sm primary" data-rok="${esc(r.id)}" title="Hecho">✓</button><button class="btn sm" data-rpos="${esc(r.id)}" title="Recordármelo mañana">+1 día</button></div></li>`).join('')}</ul>` : '';
-  openModal(`${recHtml}<h2>Por confirmar</h2>${cierreHtml}
+  const rep = reportePendiente();
+  const repHtml = rep ? `<div class="banner" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span>📊 <strong>Tu informe de ${esc(MESES_LARGOS_MES(rep))} está listo</strong><br><span class="small">Ingresos, gastos, ahorro y lo más llamativo del mes, en 2 páginas.</span></span><button class="btn sm primary" id="verrep">Ver</button></div>` : '';
+  openModal(`${recHtml}${repHtml}<h2>Por confirmar</h2>${cierreHtml}
     <p class="small muted" style="margin-top:-4px">Lo que Financito apuntó solo (nóminas, recibos, cuotas). Confírmalo cuando lo veas en el banco: ✓ si fue así, ✎ si cambió el importe o el día, ✕ si no pasó. Mientras tanto se queda aquí.</p>
     ${list.length ? `<ul class="list cf-list">${list.map(li).join('')}</ul>` : `<div class="empty">${cierre ? 'Nada automático por confirmar.' : 'Todo confirmado 🎉'}</div>`}
     <div class="actions"><button class="btn" data-cancel>Cerrar</button>${list.length ? `<button class="btn primary" id="cfall">Confirmar todo (${list.length})</button>` : ''}</div>`, (m) => {
     $('[data-cancel]', m).onclick = closeModal;
+    $('#verrep', m)?.addEventListener('click', async () => { try { await setConfig('reporte_visto', rep); await reload(); } catch (e) { console.warn(e); } closeModal(); S.informe = 'reporte'; S.mes = rep; S.year = Number(rep.slice(0, 4)); S.periodo = 'mes'; if (location.hash.startsWith('#/informes')) render(); else location.hash = '#/informes'; });
     const rowOf = (id) => L.rows.find((x) => String(x.id) === String(id));
     const save = async (rows) => { try { await S.store.update('Diario', rows); await reload(); closeModal(); render(); if (S.libro.porConfirmar().length) abrirConfirmar(); } catch (e) { fail(e); } };
     $$('[data-ok]', m).forEach((b) => { b.onclick = () => save([{ ...rowOf(b.dataset.ok), confirmado: 1 }]); });
@@ -581,6 +590,23 @@ function infRevision() {
   $$('[data-cz]', box).forEach((b) => { b.onclick = () => { S.informe = 'cuadre'; viewInformes(); }; });
 }
 
+// ---------------- SALUD FINANCIERA (tarjeta de Inicio) ----------------
+// Cada ratio con su semáforo y, al tocarlo, de dónde sale. Los umbrales son orientativos, no una norma.
+function saludHtml() {
+  const L = S.libro; const s = L.salud(); if (s.meses < 2) return '';
+  const pc = (v) => `${fmt(v * 100, 0)} %`; const sem = (v, bien, regular, alreves = false) => (v === null ? '' : (alreves ? v <= bien : v >= bien) ? 'ok' : (alreves ? v <= regular : v >= regular) ? 'warn' : 'neg');
+  const items = [
+    s.tasaAhorro !== null && ['Tasa de ahorro', pc(s.tasaAhorro), sem(s.tasaAhorro, 0.2, 0.1), `De cada 100 € que entran, guardas ${fmt(s.tasaAhorro * 100, 0)}. Media de tus últimos ${s.meses} meses completos: ingresas ${eur(s.ingresoMes, 0)} y gastas ${eur(s.gastoMes, 0)} al mes (con imprevistos; sin revalorizaciones ni descuadres). Orientativo: 20 % o más es muy buen ritmo; menos del 10 %, justo.`],
+    s.colchon !== null && ['Colchón', `${fmt(s.colchon, 1)} meses`, sem(s.colchon, 6, 3), `Con los ${eur(s.liquido, 0)} que tienes en bancos y efectivo (sin contar inversiones) cubrirías ${fmt(s.colchon, 1)} meses de tu gasto medio (${eur(s.gastoMes, 0)} al mes). Orientativo: de 3 a 6 meses.`],
+    s.fijos !== null && ['Gastos fijos', pc(s.fijos), sem(s.fijos, 0.35, 0.5, true), `Tus gastos fijos se llevan ${pc(s.fijos)} de lo que ingresas. Cuanto más bajo, más margen tienes si un mes entra menos. Orientativo: por debajo del 35 %, cómodo; por encima del 50 %, apretado.`],
+    s.deuda !== null && ['Deuda', pc(s.deuda), sem(s.deuda, 0.3, 0.6, true), `Debes ${pc(s.deuda)} de lo que tienes (deudas ÷ todo tu activo, incluidos piso y coche).`],
+    s.libertad !== null && s.invertido > 0 && ['Libertad financiera', pc(s.libertad), '', `Si sacaras cada año un 4 % de los ${eur(s.invertido, 0)} que tienes invertidos, cubrirías ${pc(s.libertad)} de tu gasto anual (${eur(s.gastoMes * 12, 0)}). El 4 % es una regla orientativa muy usada, no una garantía.`],
+    s.patrimonioVar !== null && ['Patrimonio', `${s.patrimonioVar >= 0 ? '+' : ''}${eur(s.patrimonioVar, 0)}`, s.patrimonioVar >= 0 ? 'ok' : 'neg', `Tu patrimonio neto es ${eur(s.patrimonio, 0)}. Ha variado ${eur(s.patrimonioVar, 0)} desde el cierre de ${MESES_LARGOS_MES(s.desde)}, contando ahorro, revalorizaciones y amortizaciones.`],
+  ].filter(Boolean);
+  if (!items.length) return '';
+  return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
+}
+
 // ---------------- INICIO ----------------
 function viewInicio() {
   const L = S.libro; const mes = ym(todayISO()); const prev = addMonths(mes, -1);
@@ -610,6 +636,8 @@ function viewInicio() {
     ${sob.length ? `<h2>Límites de ${esc(MESES[Number(mes.slice(5)) - 1].toLowerCase())}</h2><div class="card">${sobresHtml(sob.slice(0, 6))}<div style="margin-top:8px"><a href="#/mes" class="small">Ver el mes completo →</a></div></div>` : ''}
 
     ${top.length ? `<h2>En qué se va este mes</h2><div class="card"><ul class="list">${top.map(([c, v]) => `<li><div class="grow"><div class="t">${esc(L.nombre(c))}</div><div class="bar"><span style="width:${Math.min(100, (v / (top[0][1] || 1)) * 100)}%"></span></div></div><div class="amount">${eur(v)}</div></li>`).join('')}</ul></div>` : ''}
+
+    ${saludHtml()}
 
     <h2>Tus cuentas</h2>
     ${L.inicio ? `<div class="card"><ul class="list">${tes.map((c) => { const s = L.balanceToDate(c.codigo); return `<li class="tap" data-cta="${esc(c.codigo)}"><div class="grow"><div class="t">${esc(c.nombre)}</div><div class="s">${esc(displayGroup(c))}</div>${c.notas ? `<div class="cta-nota">📝 ${esc(c.notas)}</div>` : ''}</div><div class="amount ${s < 0 ? 'neg' : ''}">${eur(s)}</div></li>`; }).join('') || '<li class="muted">Sin saldo en ninguna cuenta</li>'}</ul></div>`
@@ -704,11 +732,31 @@ function viewApuntar() {
 
   view().innerHTML = `<div class="seg" role="tablist">${PLANTILLAS.map(([k, l]) => `<button role="tab" data-t="${k}" class="${k === t ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>
     <div class="flow" style="margin-top:12px">ℹ ${esc(flows[t])}</div>
+    ${t === 'gasto' || t === 'ingreso' ? '<div id="habit"></div>' : ''}
     <form id="apunte" novalidate>${body}<button class="btn primary block" type="submit">Guardar</button></form>`;
 
   $$('.seg button').forEach((b) => { b.onclick = () => { S.apuntar = b.dataset.t; viewApuntar(); }; });
   const form = $('#apunte');
   bindPickers(form);
+  // habituales: un toque rellena concepto, categoría, banco y el último importe (que queda seleccionado para cambiarlo)
+  if (t === 'gasto' || t === 'ingreso') {
+    const todos = habituales(t).filter((h) => !h.oculto); const hb = $('#habit');
+    const pintar = (q = '') => {
+      const nq = norm(q).trim(); const lista = (nq ? todos.filter((h) => norm(h.concepto).includes(nq)) : todos).slice(0, nq ? 4 : 6);
+      hb.innerHTML = lista.length ? `<div class="habit-h"><span class="small muted">${nq ? 'Parecidos' : 'Tus habituales'}</span>${nq ? '' : '<button type="button" class="linkbtn small" id="habcfg">Gestionar</button>'}</div>
+        <div class="habit">${lista.map((h) => `<button type="button" data-h="${todos.indexOf(h)}"><span class="pk-ic">${emojiFor(L.byCode[t === 'gasto' ? h.debe : h.haber])}</span><span class="hb-t">${h.fijo ? '★ ' : ''}${esc(h.concepto)}</span><span class="hb-s">${eur(h.importe)}</span></button>`).join('')}</div>` : '';
+      $('#habcfg')?.addEventListener('click', () => gestionarHabituales(t));
+      $$('[data-h]', hb).forEach((b) => { b.onclick = () => {
+        const h = todos[Number(b.dataset.h)]; const f = form.elements;
+        f.concepto.value = h.concepto; setPicker(form, 'debe', h.debe); setPicker(form, 'haber', h.haber);
+        if (f.imprevisto) f.imprevisto.checked = h.imprevisto;
+        $$('#quick button').forEach((x) => x.classList.toggle('on', x.dataset.v === h.debe));
+        f.importe.value = String(h.importe).replace('.', ','); f.importe.focus(); f.importe.select();
+        pintar('');
+      }; });
+    };
+    pintar(); form.elements.concepto.addEventListener('input', (e) => pintar(e.target.value));
+  }
   $$('#quick button').forEach((b) => { b.onclick = () => { $$('#quick button').forEach((x) => x.classList.remove('on')); b.classList.add('on'); setPicker(form, 'debe', b.dataset.v); }; });
   if (form.elements.debe && $('#quick')) form.elements.debe.onchange = () => $$('#quick button').forEach((x) => x.classList.toggle('on', x.dataset.v === form.elements.debe.value));
   const am = $('#f_amortizar'); if (am) am.onchange = () => { $('#amortbox').hidden = !am.checked; };
@@ -734,6 +782,41 @@ function viewApuntar() {
       viewApuntar();
     } catch (err) { btn.disabled = false; btn.textContent = 'Guardar'; fail(err); }
   };
+}
+
+// Habituales: lo que más apuntas a mano (concepto + categoría + banco), aprendido del historial. Sin configurar nada.
+// Puntúa por frecuencia, por lo reciente y por coincidir con el día de la semana de hoy. Se pueden fijar (★) u ocultar.
+const favSet = (k) => new Set(String(S.libro.config[k] || '').split('\n').filter(Boolean));
+function habituales(tipo = 'gasto') {
+  const L = S.libro; const hoy = todayISO(); const dow = new Date(`${hoy}T12:00:00`).getDay(); const g = {};
+  const desde = addMonths(ym(hoy), -6);
+  for (const r of L.activeRows) {
+    if (r.fecha < `${desde}-01` || r.fecha > hoy || !(r.origen === 'manual' || !r.origen) || !r.concepto) continue;
+    const esG = L.tipo(r.debe) === 'gasto' && isMoney(L.byCode[r.haber] || {}); const esI = L.tipo(r.haber) === 'ingreso' && isMoney(L.byCode[r.debe] || {});
+    if (tipo === 'gasto' ? !esG : !esI) continue;
+    const key = `${conceptoKey(r.concepto)}|${r.debe}|${r.haber}`; if (key.startsWith('|')) continue;
+    const dias = Math.max(0, (Date.parse(hoy) - Date.parse(r.fecha)) / 864e5);
+    const x = (g[key] ??= { key, n: 0, score: 0, ult: null, names: {} });
+    x.n++; x.score += Math.exp(-dias / 45) * (new Date(`${r.fecha}T12:00:00`).getDay() === dow ? 1.5 : 1);
+    x.names[r.concepto.trim()] = (x.names[r.concepto.trim()] || 0) + 1;
+    if (!x.ult || (r.fecha + r.creado) > (x.ult.fecha + x.ult.creado)) x.ult = r;
+  }
+  const fijos = favSet('fav_fijos'); const ocultos = favSet('fav_ocultos');
+  return Object.values(g).filter((x) => x.n >= 2 || fijos.has(x.key))
+    .map((x) => ({ ...x, fijo: fijos.has(x.key), oculto: ocultos.has(x.key), concepto: Object.entries(x.names).sort((a, b) => b[1] - a[1])[0][0], debe: x.ult.debe, haber: x.ult.haber, importe: x.ult.importe, imprevisto: x.ult.clase === 'imprevisto' }))
+    .sort((a, b) => (b.fijo - a.fijo) || (b.score - a.score));
+}
+function gestionarHabituales(tipo) {
+  const L = S.libro; const list = habituales(tipo).slice(0, 30);
+  openModal(`<h2>Tus habituales</h2><p class="small muted" style="margin-top:-4px">Salen solos de lo que apuntas a mano. ★ para que uno esté siempre el primero; 🚫 para que no salga.</p>
+    <ul class="list">${list.map((h, i) => `<li><div class="grow"><div class="t">${esc(h.concepto)}</div><div class="s">${esc(L.nombre(tipo === 'gasto' ? h.debe : h.haber))} · ${esc(L.nombre(tipo === 'gasto' ? h.haber : h.debe))} · ${h.n} veces · último ${eur(h.importe)}</div></div>
+      <button class="btn sm ${h.fijo ? 'primary' : ''}" data-fj="${i}" title="Fijar">★</button><button class="btn sm ${h.oculto ? 'danger' : ''}" data-oc="${i}" title="Ocultar">🚫</button></li>`).join('') || '<li class="muted">Aún no hay nada repetido.</li>'}</ul>
+    <div class="actions"><button class="btn primary" data-cancel>Listo</button></div>`, (m) => {
+    $('[data-cancel]', m).onclick = () => { closeModal(); viewApuntar(); };
+    const flip = async (clave, key) => { const set = favSet(clave); if (set.has(key)) set.delete(key); else set.add(key); try { await setConfig(clave, [...set].join('\n')); await reload(); gestionarHabituales(tipo); } catch (e) { fail(e); } };
+    $$('[data-fj]', m).forEach((b) => { b.onclick = () => flip('fav_fijos', list[Number(b.dataset.fj)].key); });
+    $$('[data-oc]', m).forEach((b) => { b.onclick = () => flip('fav_ocultos', list[Number(b.dataset.oc)].key); });
+  });
 }
 
 // editar asiento existente
