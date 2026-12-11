@@ -5,7 +5,7 @@ import { initCalc, viewCalc } from './calc.js';
 import {
   Libro, TABLES, CLASES, uid, round2, num, truthy, todayISO, ym, addMonths, eur, fmt, MESES, mesLargo, normDate, cuadroPrestamo, participacion, pad, kindOf, KIND_LABEL, CTA, CTA_DEF, displayGroup, nextCode, lastDay, monthsBetween,
 } from './model.js';
-import { initImport, viewImportar, abrirImportar, loadXLSX } from './importar.js';
+import { initImport, viewImportar, abrirImportar, loadXLSX, reglasImp, reglasTxt, aprendido } from './importar.js';
 
 // ---------------- estado y utilidades de UI ----------------
 const S = { store: null, libro: null, loading: false, mes: ym(todayISO()), year: Number(todayISO().slice(0, 4)), informe: 'libro', periodo: 'mes', apuntar: 'gasto', diario: { q: '', mes: '', cuenta: '', n: 80 } };
@@ -604,6 +604,37 @@ function infRevision() {
   $$('[data-cz]', box).forEach((b) => { b.onclick = () => { S.informe = 'cuadre'; location.hash = '#/informes'; }; });
 }
 
+// ---------------- PREVISIÓN DE CAJA (en Mes, solo el mes en curso) ----------------
+function previsionHtml(m) {
+  const L = S.libro; if (m !== ym(todayISO())) return '';
+  const p = L.prevision(); if (!p) return '';
+  return `<details class="card prev"><summary><span class="grow">A fin de mes, <strong>${esc(p.nombre)}</strong> tendrá unos</span><strong class="${p.fin < 0 ? 'neg' : ''}">${eur(p.fin, 0)}</strong></summary>
+    <ul class="list" style="margin-top:8px"><li><div class="grow">Saldo hoy</div><strong>${eur(p.saldo)}</strong></li>
+      ${p.items.map((x) => `<li><div class="grow"><div class="t">${esc(x.label)}</div>${x.cuando ? `<div class="s">${esc(x.cuando)}</div>` : ''}</div><span class="amount ${x.v < 0 ? 'neg' : 'pos'}">${x.v > 0 ? '+' : ''}${eur(x.v)}</span></li>`).join('') || '<li class="muted">No queda nada previsto este mes.</li>'}</ul>
+    <p class="small muted" style="margin-bottom:0">Solo cuenta lo que ya está decidido: automáticos que faltan por pasar, pendientes de pago o cobro que vencen este mes, traspasos del reparto sin hacer y lo que tu plan espera ingresar. No adivina gastos del día a día: los que hagas desde esta cuenta bajarán la cifra.</p></details>`;
+}
+
+// ---------------- REGLAS DE IMPORTACIÓN (Ajustes → Automático) ----------------
+function reglasHtml() {
+  const L = S.libro; const rs = reglasImp(L); const ap = aprendido(L).filter((a) => !rs.some((r) => a.clave.includes(r.txt.toLowerCase()))).slice(0, 40);
+  return `<h2>Reglas de importación</h2><div class="card">
+    <ul class="list">${rs.map((r, i) => `<li class="tap" data-regla="${i}"><div class="grow"><div class="t">«${esc(r.txt)}»</div><div class="s">→ ${emojiFor(L.byCode[r.cuenta])} ${esc(L.nombre(r.cuenta))}</div></div><span>›</span></li>`).join('') || '<li class="muted">Aún no tienes reglas propias.</li>'}</ul>
+    <button class="btn block" id="addregla" style="margin-top:8px">Añadir regla</button>
+    <details style="margin-top:10px"><summary class="small muted">Lo que ha aprendido solo de tus movimientos (${ap.length})</summary>
+      <ul class="list">${ap.map((a, i) => `<li><div class="grow"><div class="t">«${esc(a.clave)}»</div><div class="s">→ ${esc(L.nombre(a.cuenta))} · ${a.veces} veces${a.dudas ? ' · a veces otra' : ''}</div></div><button class="btn sm" data-fijar="${i}">Fijar o cambiar</button></li>`).join('') || '<li class="muted">Nada todavía.</li>'}</ul></details>
+    <p class="small muted" style="margin-bottom:0">Al importar un extracto, si el concepto del banco contiene el texto de una regla, se propone esa cuenta. Tus reglas mandan sobre lo aprendido. Siempre puedes cambiarlo movimiento a movimiento.</p></div>`;
+}
+function editRegla(i, base) {
+  const L = S.libro; const rs = reglasImp(L); const r = i !== null ? rs[i] : (base || { txt: '', cuenta: '' });
+  formModal({
+    title: i !== null ? 'Editar regla' : 'Nueva regla de importación',
+    fields: [{ key: 'txt', label: 'Si el concepto del banco contiene…', required: true, placeholder: 'Ej.: plenergy' }, { key: 'cuenta', label: 'Proponer', type: 'account', filter: (c) => isGasto(c) || isIngreso(c) || isPayer(c), required: true }],
+    values: r,
+    onSave: async (d) => { const list = rs.slice(); const nueva = { txt: String(d.txt).trim(), cuenta: d.cuenta }; if (i !== null) list[i] = nueva; else list.unshift(nueva); await setConfig('reglas_imp', reglasTxt(list)); await reload(); },
+    onDelete: i !== null ? async () => { await setConfig('reglas_imp', reglasTxt(rs.filter((_, k) => k !== i))); await reload(); } : undefined,
+  });
+}
+
 // ---------------- PENDIENTES (tarjeta de Inicio): te deben, pendiente de cobro y de pago ----------------
 function pendientesHtml() {
   const L = S.libro; if (!L.inicio) return '';
@@ -644,7 +675,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 56; // la misma que CACHE en sw.js
+const VERSION = 57; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
@@ -926,7 +957,7 @@ function viewMes() {
 
   if (!P.hasPlan) {
     const src = L.fuentePlan(m);
-    view().innerHTML = `${periodBar(viewMes, { allowYear: false })}${P.previo ? estadoHtml : ''}
+    view().innerHTML = `${periodBar(viewMes, { allowYear: false })}${P.previo ? estadoHtml : ''}${previsionHtml(m)}
       <div class="card"><h2 style="margin-top:0">Plan de ${esc(mesLargo(m))}</h2>
         <p class="muted">Aquí decides qué ingresos esperas este mes y a qué cuentas mandas el dinero. Cada mes tiene su propio plan.</p>
         <div class="stack">
@@ -964,6 +995,7 @@ function viewMes() {
 
   view().innerHTML = `${periodBar(viewMes, { allowYear: false })}
     ${estadoHtml}
+    ${previsionHtml(m)}
     ${P.dupes ? `<div class="banner warn">Hay ${P.dupes} línea${P.dupes > 1 ? 's' : ''} repetida${P.dupes > 1 ? 's' : ''} en este mes. <button class="btn sm" id="dedupe" style="margin-left:6px">Juntarlas</button></div>` : ''}
     <div class="card"><div class="row between"><h3 style="margin:0">Ingresos</h3><span class="num"><strong>${eur(P.ingresosReal, 0)}</strong> <span class="muted small">de ${eur(P.ingresosPlan, 0)}</span></span></div>
       ${ingHtml}<button class="btn sm" id="addIng" style="margin-top:8px">+ Fuente de ingreso</button></div>
@@ -2466,7 +2498,8 @@ function viewAjustes() {
     <h2>Automatizaciones mensuales</h2>
     <div class="card"><ul class="list">${rec.map((r) => `<li class="tap" data-rec="${esc(r.id)}"><span class="pk-ic">${emojiFor(L.byCode[String(r.debe)])}</span><div class="grow"><div class="t">${esc(r.nombre)}</div><div class="s">Día ${esc(r.dia)} de cada mes · ${esc(L.nombre(String(r.haber)))} → ${esc(L.nombre(String(r.debe)))}</div></div><div class="amount">${eur(num(r.importe))}</div><span class="chip">${truthy(r.activo) ? 'activa' : 'pausada'}</span></li>`).join('') || '<li class="muted">Ninguna</li>'}</ul>
       <button class="btn block" id="addrec" style="margin-top:8px">Añadir automatización</button>
-      <p class="small muted" style="margin-bottom:0">Cada mes, al abrir la app, se apuntan solas las que toquen y quedan en la campanita hasta que las confirmes. Si borras una generada, no se vuelve a crear.</p></div>`;
+      <p class="small muted" style="margin-bottom:0">Cada mes, al abrir la app, se apuntan solas las que toquen y quedan en la campanita hasta que las confirmes. Si borras una generada, no se vuelve a crear.</p></div>
+    ${reglasHtml()}`;
   }
 
   if (S.ajTab === 'categorias') {
@@ -2516,6 +2549,9 @@ function viewAjustes() {
   $('#ajback')?.addEventListener('click', () => { S.ajSec = null; viewAjustes(); });
   $$('[data-rec]').forEach((li) => { li.onclick = () => editRecurrente(li.dataset.rec); });
   $('#addrec')?.addEventListener('click', () => editRecurrente(null));
+  $('#addregla')?.addEventListener('click', () => editRegla(null));
+  $$('[data-regla]').forEach((li) => { li.onclick = () => editRegla(Number(li.dataset.regla)); });
+  $$('[data-fijar]').forEach((b) => { b.onclick = () => { const rs = reglasImp(L); const a = aprendido(L).filter((x) => !rs.some((r) => x.clave.includes(r.txt.toLowerCase()))).slice(0, 40)[Number(b.dataset.fijar)]; if (a) editRegla(null, { txt: a.clave, cuenta: a.cuenta }); }; });
   $('#addrecd')?.addEventListener('click', () => editRecordatorio(null));
   $$('[data-recd]').forEach((li) => { li.onclick = (e) => { if (e.target.closest('[data-stop]')) return; editRecordatorio(li.dataset.recd); }; });
   const nb = $('#notifbox');

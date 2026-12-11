@@ -251,7 +251,7 @@ export class Libro {
       const done = this.repRow(m, linea);
       const grupo = code === this.fondo ? 'fondo' : (c?.grupo === 'Inversiones' ? 'ahorro' : 'sobre');
       let gastado = 0;
-      if (grupo === 'sobre') for (const r of this.activeRows) if (ym(r.fecha) === m && r.haber === code && this.tipo(r.debe) === 'gasto' && !['imprevisto', 'ajuste'].includes(r.clase)) gastado += r.importe;
+      if (grupo === 'sobre') for (const r of this.activeRows) if (ym(r.fecha) === m && r.haber === code && ((this.tipo(r.debe) === 'gasto' && !['imprevisto', 'ajuste'].includes(r.clase)) || r.debe === CTA.pagar)) gastado += r.importe; // un gasto pendiente cuenta en el sobre el mes en que se paga (criterio de caja)
       lines.push({ ...x, linea, code, nombre: this.nombre(code), grupo, plan, real: done ? done.importe : 0, done, gastado: round2(gastado), row: x });
     }
     // ingresos automáticos (recurrentes) de este mes: cuentan como previstos (devengados) aunque aún no hayan llegado.
@@ -473,6 +473,34 @@ export class Libro {
     const totalActivo = sum(activo); const totalPasivo = sum(pasivo);
     const totalPN = round2(sum(pn) + resultado);
     return { month, activo, pasivo, pn, resultado, totalActivo, totalPasivo, totalPN, patrimonioNeto: round2(totalActivo - totalPasivo), descuadre: round2(totalActivo - totalPasivo - totalPN) };
+  }
+
+  // ---------- previsión de caja del mes en curso ----------
+  // Solo con lo que ya está decidido: automáticos que aún no han pasado, pendientes de pago/cobro que vencen este mes,
+  // traspasos del reparto sin hacer y lo que tu plan espera ingresar y aún no ha entrado. No estima gastos variables.
+  prevision(hoy = todayISO()) {
+    const m = ym(hoy); const banco = this.principal; if (!this.inicio || !banco) return null;
+    const P = this.planMes(m); const fin = `${m}-31`; const items = [];
+    const add = (label, v, cuando = '') => { if (Math.abs(v) > 0.004) items.push({ label, v: round2(v), cuando }); };
+    for (const i of P.ingresos) {
+      if (i.auto) { if (!i.gen && i.plan > 0 && String(i.rec.debe) === banco && i.rec.modo !== 'confirmar') add(i.nombre, i.plan, `día ${i.rec.dia}`); }
+      else if (!i.extra && i.plan - i.real > 0.5) add(`${i.resto ? 'Otros de ' : ''}${i.nombre} (según tu plan)`, i.plan - i.real, 'sin fecha');
+    }
+    for (const f of P.fijos) {
+      if (f.prestamo) { if (!f.real && String(f.prestamo.cuenta_banco) === banco) add(f.nombre, -f.plan, f.dia ? `día ${f.dia}` : ''); continue; }
+      if (!f.gen && f.activo && f.plan > 0 && String(f.rec.haber) === banco && f.rec.modo !== 'confirmar') add(f.nombre, -f.plan, `día ${f.rec.dia}`);
+    }
+    // pendientes de pago y de cobro que pasarán por esta cuenta (automáticos «cuando lo confirme» ya devengados y manuales que vencen este mes)
+    for (const r of this.activeRows) {
+      if (truthy(r.confirmado) || !(r.haber === CTA.pagar || r.debe === CTA.cobrar)) continue;
+      const o = String(r.origen || '').split(':'); let b = ''; let vence = r.fecha;
+      if (o[0] === 'pdte') { b = o[2]; vence = o[1]; } else if (o[0] === 'rec') { const rc = (this.db.Recurrentes || []).find((x) => String(x.id) === o[1]); b = String(rc ? (r.haber === CTA.pagar ? rc.haber : rc.debe) : banco); } else continue;
+      if (b !== banco || vence > fin) continue;
+      add(`${r.concepto} (pendiente)`, r.haber === CTA.pagar ? -r.importe : r.importe, vence > hoy ? `vence el ${vence.slice(8)}` : 'por confirmar');
+    }
+    for (const l of P.pendientes) add(`Traspaso a ${l.nombre}`, -l.plan, 'reparto del mes');
+    const saldo = round2(this.balanceToDate(banco, hoy));
+    return { banco, nombre: this.nombre(banco), saldo, items, fin: round2(saldo + items.reduce((t, x) => t + x.v, 0)) };
   }
 
   // ---------- salud financiera ----------

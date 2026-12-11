@@ -704,3 +704,5 @@ p .tip-i { margin: 0 2px; cursor: default; }
 .r-pyg td.n, .r-pyg th.n { text-align: right; white-space: nowrap; } .r-pyg .neg { color: var(--neg); }
 .r-t .r-aparte td { color: var(--muted); font-weight: 600; border-top: 1.5px dashed var(--muted); }
 .r-box.ie .ie-paso strong { font-size: 15px; }
+.prev summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; } .prev summary::-webkit-details-marker { display: none; } .prev summary::after { content: '›'; color: var(--muted); } .prev[open] summary::after { content: '⌄'; }
+.prev { margin-bottom: 12px; }

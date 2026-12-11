@@ -245,6 +245,14 @@ const KW = [
 ];
 const KW_ING = [[/nomina|salario|payroll/, '700'], [/devolucion hacienda|aeat/, '778'], [/intereses|interest|dividendo|dividend/, '769']];
 
+// Reglas de importación tuyas (Config `reglas_imp`, una por línea: «texto<TAB>cuenta»). Mandan sobre lo aprendido del historial.
+export const reglasImp = (L) => String(L.config.reglas_imp || '').split('\n').map((x) => x.split('\t')).filter((x) => x[0] && x[1]).map(([txt, cuenta]) => ({ txt, cuenta }));
+export const reglasTxt = (list) => list.map((r) => `${r.txt.replace(/[\t\n]/g, ' ').trim()}\t${r.cuenta}`).join('\n');
+// lo que ha aprendido solo: concepto → cuenta más usada (para enseñarlo en Ajustes)
+export function aprendido(L) {
+  const idx = buildIndex(L);
+  return Object.entries(idx.full).map(([k, m]) => ({ clave: k, cuenta: top(m), veces: Object.values(m).reduce((a, b) => a + b, 0), dudas: Object.keys(m).length > 1 })).filter((x) => x.clave && x.veces >= 2).sort((a, b) => b.veces - a.veces);
+}
 function buildIndex(L) {
   const full = {}; const first = {};
   const add = (map, k, code) => { if (!k) return; (map[k] ??= {}); map[k][code] = (map[k][code] || 0) + 1; };
@@ -272,6 +280,7 @@ function encaja(L, code, importe, banco) {
 function sugerir(L, idx, row, banco) {
   const k = claveConcepto(row.concepto); const t = normTxt(row.concepto);
   const ok = (code) => code && encaja(L, code, row.importe, banco) && C.isUsable(L.byCode[code]);
+  for (const r of reglasImp(L)) if (t.includes(normTxt(r.txt)) && L.byCode[r.cuenta] && r.cuenta !== banco) return [r.cuenta, 'regla'];
   let code = top(idx.full[k]); if (ok(code)) return [code, 'historial'];
   const f = k.split(' ')[0]; code = f.length >= 4 ? top(idx.first[f]) : ''; if (ok(code)) return [code, 'historial'];
   // ¿menciona otra cuenta tuya? (traspaso). Vale el nombre entero o, si comparte banco con esta, la palabra que la distingue
@@ -600,7 +609,7 @@ function pasoClasificar(box, esc) {
     if (d.tipo === 'nuevo') return `nuevo → ${L.nombre(row.cat)}${row.imp ? ' (imprevisto)' : ''}`;
     return 'ignorado';
   };
-  const catBtn = (r) => { const c = L.byCode[r.cat]; return c ? `<button class="ix-cat" data-cat="${r.i}"><span>${C.emojiFor(c)}</span> ${esc(c.nombre)}${r.src ? `<small>${{ historial: 'como otras veces', palabras: 'por el nombre', cuenta: 'traspaso' }[r.src] || ''}</small>` : ''}</button>` : `<button class="ix-cat none" data-cat="${r.i}">${r.importe < 0 ? 'Elegir categoría…' : 'Elegir de dónde viene…'}</button>`; };
+  const catBtn = (r) => { const c = L.byCode[r.cat]; return c ? `<button class="ix-cat" data-cat="${r.i}"><span>${C.emojiFor(c)}</span> ${esc(c.nombre)}${r.src ? `<small>${{ regla: 'tu regla', historial: 'como otras veces', palabras: 'por el nombre', cuenta: 'traspaso' }[r.src] || ''}</small>` : ''}</button>` : `<button class="ix-cat none" data-cat="${r.i}">${r.importe < 0 ? 'Elegir categoría…' : 'Elegir de dónde viene…'}</button>`; };
   const foco = s.foco !== undefined ? rows.find((r) => r.i === s.foco) : pend[0];
   const sb = saldoBanco(rows);
   const head = `<div class="ix-bar card"><div class="grow"><strong>${esc(bn)}</strong> <span class="small muted">· ${esc(s.file || '')}</span>
@@ -626,6 +635,7 @@ function pasoClasificar(box, esc) {
       ${foco.estado === 'cuadra' && foco.dec?.tipo === 'match' ? `<p class="small">Se enlazó solo con «${esc(L.rows.find((x) => String(x.id) === String(foco.dec.id))?.concepto || '')}» (mismo importe).</p>` : ''}
       <h4>${cands.length ? 'Si no es ninguno, es nuevo' : 'Es nuevo'}</h4>
       <div class="ix-bot" style="padding-left:0">${catBtn(foco)}${foco.cat && kindOf(L.byCode[foco.cat] || {}) === 'gasto' && foco.importe < 0 ? `<button class="gchip sm ${foco.imp ? 'on' : ''}" data-imp="${foco.i}">${foco.imp ? '✓ ' : ''}Imprevisto</button>` : ''}<button class="btn sm primary" data-nuevo ${foco.cat ? '' : 'disabled'}>Añadir como nuevo</button></div>
+      ${foco.cat && foco.src !== 'regla' ? '<button class="linkbtn small" data-regla style="margin-top:6px">📌 Recordar siempre esta categoría para este concepto</button>' : ''}
       <div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn sm" data-ign>No lo apuntes (ignorar)</button>${foco.dec ? '<button class="btn sm" data-undo>Deshacer decisión</button>' : ''}<span class="grow"></span>${k >= 0 && pend.length > 1 ? '<button class="btn sm" data-skip>Saltar ›</button>' : ''}</div></div>`;
   } else {
     body = `<div class="card center"><div style="font-size:32px">👌</div><strong>Todo decidido</strong><p class="small muted" style="margin-bottom:0">Revisa abajo lo que solo está en Financito y pulsa «Aplicar».</p></div>`;
@@ -651,6 +661,16 @@ function pasoClasificar(box, esc) {
   C.$$('[data-corto]', box).forEach((b) => { b.onclick = () => { const r = rows.find((o) => o.i === Number(b.dataset.corto)); if (r) { r.concepto = r.corto; const inp = C.$(`[data-con="${r.i}"]`, box); if (inp) inp.value = r.corto; } }; });
   C.$$('[data-es]', box).forEach((b) => { b.onclick = () => { foco.dec = { tipo: 'match', id: b.dataset.es, ajustar: s.ajustar !== false }; next(); }; });
   C.$('[data-nuevo]', box)?.addEventListener('click', () => { foco.dec = { tipo: 'nuevo' }; next(); });
+  C.$('[data-regla]', box)?.addEventListener('click', async () => {
+    const txt = prompt(`Cuando el concepto del banco contenga este texto, proponer siempre «${L.nombre(foco.cat)}»:`, claveConcepto(foco.corto || foco.concepto) || foco.corto || foco.concepto);
+    if (!txt || !txt.trim()) return;
+    const list = reglasImp(L).filter((r) => normTxt(r.txt) !== normTxt(txt)); list.unshift({ txt: txt.trim(), cuenta: foco.cat });
+    try {
+      await C.setConfig('reglas_imp', reglasTxt(list)); await C.reload(); let n = 0;
+      for (const o of rows) if (!o.dec && o.estado === 'nuevo' && normTxt(`${o.corto} ${o.orig}`).includes(normTxt(txt))) { o.cat = foco.cat; o.src = 'regla'; n++; }
+      s.foco = foco.i; redo(); C.toast(`Regla guardada${n > 1 ? ` · aplicada a ${n} de este extracto` : ''}`);
+    } catch (e) { C.fail(e); }
+  });
   C.$('[data-ign]', box)?.addEventListener('click', () => { foco.dec = { tipo: 'ignorar' }; next(); });
   C.$('[data-undo]', box)?.addEventListener('click', () => { foco.dec = null; if (foco.estado === 'cuadra') foco.estado = foco.cands.length ? 'revisar' : 'nuevo'; s.foco = foco.i; redo(); });
   C.$('[data-skip]', box)?.addEventListener('click', () => { const k = pend.indexOf(foco); s.foco = pend[(k + 1) % pend.length].i; redo(); });
