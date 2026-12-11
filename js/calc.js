@@ -31,8 +31,7 @@ function permitir(st) {
   const x = num(st.importe);
   if (!(x > 0)) return { form, res: '<p class="muted small">Pon un importe y te digo de dónde saldría y qué cambia.</p>' };
   const P = L.presupuesto(mes).find((p) => p.code === st.cat);
-  const pyg = L.pyg(mes.slice(0, 4)); const i = Number(mes.slice(5)) - 1;
-  const ingMes = pyg.totalIngresos[i]; const gasMes = pyg.totalGastos[i];
+  const { ing: ingMes, gas: gasMes } = L.realMes(mes); // sin revalorizaciones ni descuadres
   const ahorroAntes = ingMes - gasMes; const ahorroDesp = ahorroAntes - x;
   const ahorroMedio = s.ingresoMes - s.gastoMes; // €/mes de media
   const diasAhorro = ahorroMedio > 0 ? x / (ahorroMedio / 30) : null;
@@ -51,7 +50,7 @@ function permitir(st) {
       ${diasAhorro !== null ? fila('Equivale a', `${fmt(diasAhorro, 0)} días de tu ahorro medio`) : ''}
       ${s.ingresoMes > 0 ? fila('Y a', `${pc(x / s.ingresoMes, 1)} de lo que ingresas en un mes`) : ''}
     </ul>
-    <p class="small muted">Con tus datos de hoy: el mes va por ${eur(ingMes, 0)} de ingresos y ${eur(gasMes, 0)} de gastos; tu media de los últimos ${s.meses} meses es ${eur(s.ingresoMes, 0)} y ${eur(s.gastoMes, 0)}. No tiene en cuenta gastos futuros que aún no has apuntado.</p>`;
+    <p class="small muted">Con tus datos de hoy: el mes va por ${eur(ingMes, 0)} de ingresos y ${eur(gasMes, 0)} de gastos; tu media de los últimos ${s.meses} meses es ${eur(s.ingresoMes, 0)} y ${eur(s.gastoMes, 0)}. No cuentan los cambios de valor de las inversiones ni los descuadres del cierre. No tiene en cuenta gastos futuros que aún no has apuntado.</p>`;
   return { form, res };
 }
 

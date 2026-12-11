@@ -445,6 +445,19 @@ export class Libro {
 
   // ---------- salud financiera ----------
   // Ratios sobre los últimos meses completos (hasta 12) y la foto de hoy. Las revalorizaciones y los descuadres no cuentan.
+  // ingresos y gastos «de verdad» de un mes: sin revalorizaciones de inversiones (663/763) ni descuadres del cierre (659/759)
+  realMes(m) {
+    const AJ = new Set(['659', '759', '663', '763']); let ing = 0; let gas = 0;
+    for (const r of this.activeRows) {
+      if (ym(r.fecha) !== m) continue;
+      for (const [code, side] of [[r.debe, 'd'], [r.haber, 'h']]) {
+        if (AJ.has(code)) continue; const t = this.tipo(code);
+        if (t === 'ingreso') ing += side === 'h' ? r.importe : -r.importe;
+        if (t === 'gasto') gas += side === 'd' ? r.importe : -r.importe;
+      }
+    }
+    return { ing: round2(ing), gas: round2(gas) };
+  }
   salud(hoy = todayISO()) {
     const mes = ym(hoy); const AJ = new Set(['659', '759', '663', '763']);
     const meses = Array.from({ length: 12 }, (_, i) => addMonths(mes, -(i + 1)));
