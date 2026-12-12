@@ -1,0 +1,99 @@
+// Guía de Financito (ruta #/ayuda). Solo texto: qué hace cada parte y cómo se usa. Al cambiar una función, se actualiza aquí su guía.
+let C = null;
+export function initAyuda(ctx) { C = ctx; }
+
+export const GUIAS = [
+  { id: 'empezar', e: '🚀', t: 'Empezar desde cero', html: `
+    <p>Financito lleva tus cuentas con el método de los contables (cada movimiento sale de un sitio y va a otro), pero tú solo ves bancos, categorías y botones.</p>
+    <ol><li><strong>Tus bancos</strong>: en <a href="#/ajustes">Ajustes → Cuentas</a>, deja solo los que usas y añade los que falten. Marca cuál es la cuenta principal (donde cobras).</li>
+    <li><strong>Saldos iniciales</strong>: en Ajustes → Datos, pon lo que tienes hoy en cada banco, lo que valen tus cosas y lo que debes. Desde ese día Financito sabe tu patrimonio.</li>
+    <li><strong>Categorías</strong>: en Ajustes → Categorías, adapta la lista a tu vida. Pocas y claras funcionan mejor que muchas.</li>
+    <li><strong>Lo que se repite</strong>: nómina, alquiler, suscripciones… en Ajustes → Automático. Se apuntan solos cada mes y tú solo confirmas.</li></ol>
+    <p>Para trastear sin miedo, entra primero con «Probar con datos de ejemplo» o usa el modo pruebas.</p>` },
+  { id: 'apuntar', e: '➕', t: 'Apuntar un gasto, un ingreso o un traspaso', html: `
+    <p>El botón <strong>+</strong> de abajo. Arriba eliges qué es:</p>
+    <ul><li><strong>Gasto</strong>: importe, concepto, categoría y con qué banco pagas.</li>
+    <li><strong>Ingreso</strong>: lo que te entra y en qué banco.</li>
+    <li><strong>Traspaso</strong>: mover dinero entre tus cuentas (ahorrar, invertir, sacar efectivo). No es gasto ni ingreso.</li>
+    <li><strong>Compra de un bien</strong>: algo que conserva valor (coche, ordenador). No cuenta como gasto de golpe.</li></ul>
+    <p><strong>Atajos:</strong> «Tus habituales» rellena con un toque lo que apuntas a menudo. Con la IA activada, «✨ Dímelo» entiende una frase como «ayer 23 € de cena con la Revolut».</p>
+    <p><strong>Casos especiales (en gasto):</strong></p>
+    <ul><li><strong>Imprevisto</strong>: algo excepcional (una avería). Cuenta como gasto, pero aparte, para no estropearte la lectura del mes normal.</li>
+    <li><strong>¿Lo compartes?</strong>: si pagas tú y te devolverán una parte. Como gasto cuenta solo lo tuyo; el resto sale en Inicio como «Te deben».</li>
+    <li><strong>¿Aún no lo has pagado?</strong>: cuenta ya como gasto, pero no baja el banco hasta la fecha que digas.</li></ul>
+    <p>Tras guardar sale «Deshacer» unos segundos. Para corregir algo más tarde, tócalo en Movimientos.</p>` },
+  { id: 'mes', e: '🗓️', t: 'Mes: el plan de tu dinero', html: `
+    <p>En <a href="#/mes">Mes</a> decides qué haces con lo que entra: cuánto esperas ingresar, tus gastos fijos, cuánto apartas a cada cuenta («sobres») y cuánto ahorras o inviertes.</p>
+    <ul><li>Cada mes tiene su plan. Uno nuevo se empieza copiando el anterior y los cambios solo afectan a ese mes.</li>
+    <li><strong>Hacer el reparto</strong> apunta de una vez los traspasos del mes desde tu cuenta principal.</li>
+    <li>En cada sobre ves cuánto llevas gastado y cuánto te queda.</li>
+    <li><strong>Previsión</strong>: cuánto tendrá tu cuenta principal a fin de mes contando solo lo ya decidido (lo que falta por cobrar y por pagar). No adivina gastos.</li></ul>
+    <p>Los <strong>límites por categoría</strong> («súper: 300 € al mes») se ponen en Informes y se ven en Inicio.</p>` },
+  { id: 'campana', e: '🔔', t: 'La campanita: confirmar y avisos', html: `
+    <p>Todo lo que Financito apunta solo (automáticos, cuotas de un préstamo) queda pendiente hasta que confirmas que pasó de verdad. Puedes confirmarlo, cambiarle el importe o descartarlo.</p>
+    <p>También te avisa de: pagos o cobros pendientes que vencen, recordatorios tuyos, el reporte del mes anterior y el cierre de saldos mensual.</p>` },
+  { id: 'importar', e: '⇪', t: 'Importar el extracto del banco', html: `
+    <p>En Movimientos → «⇪ Importar». Eliges la cuenta y el archivo que descargas de tu banco (CSV o Excel casi siempre).</p>
+    <p>Financito compara cada línea con lo que ya tienes apuntado:</p>
+    <ul><li>Lo que coincide se enlaza solo.</li><li>Lo parecido te lo pregunta («¿es este?»).</li><li>Lo nuevo te propone categoría y tú decides: añadir, cambiar o ignorar.</li></ul>
+    <p>Nada se guarda hasta «Aplicar», y volver a subir el mismo archivo no duplica. Con «📌 Recordar siempre» creas una regla para ese concepto. Con la IA activada, un botón le pide categoría para los que la app no sabe clasificar.</p>` },
+  { id: 'cierre', e: '🏦', t: 'Cierre de saldos: que cuadre con el banco', html: `
+    <p>En Informes → Bancos. Pones el saldo real de cada cuenta y Financito te enseña la diferencia con lo apuntado. Antes de guardar ves a dónde irá cada diferencia: un descuadre (algo que se te olvidó apuntar) o, en inversiones, lo que ha subido o bajado el mercado.</p>
+    <p>Hazlo una vez al mes: es lo que mantiene los números fiables. Solo se revisan las cuentas que rellenes.</p>` },
+  { id: 'informes', e: '📊', t: 'Informes y gráficos', html: `
+    <ul><li><strong>PyG</strong>: ingresos menos gastos, por bloques (fijos, variables, imprevistos). Debajo, qué has hecho con tu ahorro.</li>
+    <li><strong>Balance</strong>: lo que tienes, lo que debes y tu patrimonio neto, mes a mes.</li>
+    <li><strong>Libro diario y mayor</strong>: el detalle contable, cuenta por cuenta, para cuando quieres ver exactamente qué pasó.</li>
+    <li><strong>Reporte</strong>: resumen del mes (o del año) listo para imprimir.</li>
+    <li><strong><a href="#/graficos">Gráficos</a></strong>: en qué se va el dinero y de dónde entra. Toca una categoría o un banco para verla con lupa.</li></ul>
+    <p>En Inicio, «Salud financiera» resume tasa de ahorro, colchón y patrimonio con un semáforo.</p>` },
+  { id: 'metodo', e: '🧭', t: 'Las ideas del método', html: `
+    <ul><li><strong>Invertir no es gastar</strong>: lo que metes a invertir es ahorro que cambia de sitio, un traspaso.</li>
+    <li><strong>Lo que sube o baja el mercado va aparte</strong>: no es ingreso ni gasto tuyo, para que puedas leer tus hábitos sin ruido.</li>
+    <li><strong>Los imprevistos, en su bloque</strong>: cuentan, pero no mezclados con el gasto corriente.</li>
+    <li><strong>Mes es caja; Informes es contabilidad</strong>: en Mes ves movimientos de dinero entre cuentas; en Informes, gastos e ingresos de verdad.</li>
+    <li><strong>Un gasto es del mes en que lo haces</strong>, aunque lo pagues después.</li></ul>` },
+  { id: 'inversiones', e: '📈', t: 'Inversiones', html: `
+    <p>La sección <a href="#/inversiones">Inversiones</a> es un seguimiento aparte: por cada inversión, cuándo entraste, cuánto pusiste y cuánto vale. Calcula beneficio y rentabilidad anual.</p>
+    <ul><li><strong>A mano</strong>: «+ Nueva inversión», y «Actualizar valor» cuando te acuerdes.</li>
+    <li><strong>Desde un extracto</strong> (Trade Republic o MyInvestor): junta las compras de cada fondo o acción; puedes ver cada compra, descartar las que no sean y corregir antes de añadir.</li></ul>
+    <p>No toca tu contabilidad. Para que tu patrimonio refleje lo que valen, usa el cierre de saldos con tu cuenta de inversión.</p>` },
+  { id: 'ia', e: '✨', t: 'Asistente con IA', html: `
+    <p>Opcional. Usa los modelos de Claude con <strong>tu propia clave</strong>; sin ella, el resto de la app funciona igual.</p>
+    <p><strong>Activarlo:</strong></p>
+    <ol><li>Crea una cuenta en console.anthropic.com, añade saldo (con unos pocos dólares hay para mucho) y pon un límite de gasto mensual.</li>
+    <li>Crea una clave de API solo para Financito.</li>
+    <li>En <a href="#/ajustes">Ajustes → Datos → Asistente con IA</a>, pégala. Se elige solo el modelo Haiku más reciente (el barato); puedes cambiarlo.</li></ol>
+    <p><strong>Qué hace:</strong></p>
+    <ul><li><strong>Preguntas sobre tus números</strong> (botón ✨ abajo a la derecha): comparar periodos, cuánto gastas en algo, «¿me lo puedo permitir?», que te explique el mes. Las cuentas las hace Financito; la IA las busca y te las cuenta.</li>
+    <li><strong>Apuntar con una frase</strong>: «✨ Dímelo» en Apuntar. Rellena el formulario y tú pulsas Guardar.</li>
+    <li><strong>Importador</strong>: propone categoría para lo que la app no reconoce. Tú validas.</li></ul>
+    <p><strong>Lo que conviene saber:</strong></p>
+    <ul><li>La clave se guarda en tu hoja privada de Google, no en la app. No sale en las copias que descargas.</li>
+    <li>Tu pregunta y los datos necesarios para responderla se envían a Anthropic.</li>
+    <li>Coste orientativo con Haiku: un apunte, una centésima de céntimo; una pregunta, décimas de céntimo. Cada vez te dice los tokens usados.</li>
+    <li>Puede equivocarse al interpretar; por eso nunca guarda nada sola. No es un asesor financiero.</li></ul>` },
+  { id: 'seguridad', e: '🛟', t: 'Copias, modo pruebas y sin conexión', html: `
+    <ul><li><strong>Dónde están tus datos</strong>: en una hoja de Google Sheets tuya y privada. Financito no tiene servidor propio.</li>
+    <li><strong>Copia de seguridad</strong> (Ajustes → Datos): un duplicado en tu Drive o un archivo para descargar. Hazla antes de cambios grandes.</li>
+    <li><strong>Modo pruebas</strong>: trabajas sobre una copia en este navegador. Si te gusta el resultado, «Pasar a mi hoja»; si no, sales y no ha pasado nada.</li>
+    <li><strong>Revisión de errores</strong>: busca duplicados, importes raros y descuadres grandes.</li>
+    <li><strong>Sin conexión</strong>: la app abre con los últimos datos y deja apuntar; se envía solo al volver la red. Editar y borrar necesitan conexión.</li>
+    <li><strong>Dos dispositivos</strong>: si cambias algo en uno mientras el otro está abierto, Financito avisa en vez de pisarlo.</li></ul>` },
+  { id: 'calc', e: '🧮', t: 'Calculadoras', html: `
+    <p>En Inicio → <a href="#/calc">Calculadoras</a>: ¿me lo puedo permitir?, filtro anti-compra impulsiva, amortizar hipoteca o invertir, interés compuesto y libertad financiera. Parten de tus datos, pero no escriben nada en tu hoja.</p>` },
+];
+
+const norm = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+export function viewAyuda() {
+  const { $, $$, view, esc, S } = C; S.ayudaAbierta ??= '';
+  const pinta = (q = '') => {
+    const nq = norm(q).trim(); const lista = nq ? GUIAS.filter((g) => norm(`${g.t} ${g.html.replace(/<[^>]+>/g, ' ')}`).includes(nq)) : GUIAS;
+    $('#aylist').innerHTML = lista.map((g) => `<details class="card ayuda" data-g="${g.id}" ${nq && lista.length <= 2 || S.ayudaAbierta === g.id ? 'open' : ''}><summary><span class="pk-ic">${g.e}</span><strong>${esc(g.t)}</strong></summary><div class="ay-body">${g.html}</div></details>`).join('') || '<div class="empty">No hay ninguna guía con eso. Prueba con otra palabra.</div>';
+    $$('#aylist details').forEach((d) => { d.ontoggle = () => { if (d.open) S.ayudaAbierta = d.dataset.g; else if (S.ayudaAbierta === d.dataset.g) S.ayudaAbierta = ''; }; });
+  };
+  view().innerHTML = `<p class="small muted" style="margin-top:0">Cómo se usa cada parte de Financito. Toca un tema para abrirlo.</p>
+    <input id="ayq" type="search" placeholder="Buscar en la guía…" autocomplete="off" style="margin-bottom:10px" aria-label="Buscar en la guía"><div id="aylist"></div>`;
+  $('#ayq').oninput = (e) => pinta(e.target.value);
+  pinta();
+}

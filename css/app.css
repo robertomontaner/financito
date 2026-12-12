@@ -754,3 +754,8 @@ p .tip-i { margin: 0 2px; cursor: default; }
 #ia-fab { position: fixed; right: 12px; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 12px); z-index: 25; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-size: 17px; text-decoration: none; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 3px 10px rgba(0, 0, 0, .14); opacity: .92; }
 #ia-fab[hidden] { display: none; }
 @media print { #ia-fab { display: none !important; } }
+.ayuda { padding: 0; margin-top: 8px; }
+.ayuda summary { display: flex; align-items: center; gap: 10px; padding: 12px 14px; cursor: pointer; list-style: none; }
+.ayuda summary::-webkit-details-marker { display: none; }
+.ay-body { padding: 0 16px 12px; font-size: 14.5px; line-height: 1.5; }
+.ay-body p { margin: 0 0 8px; } .ay-body ul, .ay-body ol { margin: 0 0 8px; padding-left: 20px; } .ay-body li { margin-bottom: 4px; }

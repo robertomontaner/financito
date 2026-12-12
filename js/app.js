@@ -2,6 +2,7 @@ import { CONFIG } from './config.js';
 import { auth, AuthError, ConflictError, SheetsStore, LocalStore, PruebaStore, OfflineStore, cacheDb, cola } from './store.js';
 import { revisar, NIVEL } from './revision.js';
 import { initCalc, viewCalc } from './calc.js';
+import { initAyuda, viewAyuda } from './ayuda.js';
 import { initIA, viewIA, interpretarApunte, iaClave, iaModelo, configIA, costeTxt } from './ia.js';
 import {
   Libro, TABLES, CLASES, uid, round2, num, truthy, todayISO, ym, addMonths, eur, fmt, MESES, mesLargo, normDate, cuadroPrestamo, participacion, pad, kindOf, KIND_LABEL, CTA, CTA_DEF, displayGroup, nextCode, lastDay, monthsBetween,
@@ -517,12 +518,12 @@ new MutationObserver(colsLayout).observe(document.getElementById('view'), { chil
 DESK.addEventListener('change', () => render());
 
 // ---------------- router ----------------
-const ROUTES = { inicio: viewInicio, mes: viewMes, apuntar: viewApuntar, diario: viewDiario, informes: viewInformes, ajustes: viewAjustes, graficos: viewGraficos, inversiones: viewInversiones, importar: viewImportar, calc: viewCalc, revision: viewRevision, ia: viewIA };
+const ROUTES = { inicio: viewInicio, mes: viewMes, apuntar: viewApuntar, diario: viewDiario, informes: viewInformes, ajustes: viewAjustes, graficos: viewGraficos, inversiones: viewInversiones, importar: viewImportar, calc: viewCalc, revision: viewRevision, ia: viewIA, ayuda: viewAyuda };
 function render() {
   if (!S.libro) return;
   const r = (location.hash.replace(/^#\/?/, '').split('/')[0]) || 'inicio';
   $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.r === r));
-  $('#title').textContent = { inicio: 'Financito', mes: 'Mes', apuntar: 'Apuntar', diario: 'Movimientos', informes: 'Informes', ajustes: 'Ajustes', graficos: 'Gráficos', inversiones: 'Inversiones', importar: 'Importar', calc: 'Calculadoras', ia: 'Asistente', revision: 'Revisión' }[r] || 'Financito';
+  $('#title').textContent = { inicio: 'Financito', mes: 'Mes', apuntar: 'Apuntar', diario: 'Movimientos', informes: 'Informes', ajustes: 'Ajustes', graficos: 'Gráficos', inversiones: 'Inversiones', importar: 'Importar', calc: 'Calculadoras', ia: 'Asistente', ayuda: 'Guía', revision: 'Revisión' }[r] || 'Financito';
   pintarFranjaPrueba();
   $('#topbar-actions').innerHTML = `${S.store.kind === 'demo' ? '<span class="chip">demo</span>' : ''}${S.store.kind === 'prueba' ? '<span class="chip warn">pruebas</span>' : ''}<a href="#/inversiones" class="iconbtn ${r === 'inversiones' ? 'on' : ''}" aria-label="Inversiones" title="Inversiones"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></a><a href="#/graficos" class="iconbtn ${r === 'graficos' ? 'on' : ''}" aria-label="Gráficos" title="Gráficos"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></a><button class="iconbtn bell" id="bell" aria-label="Por confirmar" title="Automáticos por confirmar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>${(() => { const n = avisos(); return n ? `<span class="badge">${n}</span>` : ''; })()}</button><a href="#/ajustes" class="iconbtn ${r === 'ajustes' ? 'on' : ''}" aria-label="Ajustes" title="Ajustes"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="6" r="2"/><path d="M4 6h8M16 6h4"/><circle cx="8" cy="12" r="2"/><path d="M4 12h2M10 12h10"/><circle cx="17" cy="18" r="2"/><path d="M4 18h11M19 18h1"/></svg></a>`;
   $('#bell').onclick = abrirConfirmar;
@@ -700,7 +701,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 66; // la misma que CACHE en sw.js
+const VERSION = 67; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
@@ -736,6 +737,7 @@ function viewInicio() {
     ${saludHtml()}
     <a class="card tap calc-link" href="#/calc"><span class="pk-ic">🧮</span><div class="grow"><div class="t">Calculadoras</div><div class="s">¿Me lo puedo permitir? · anti-impulso · hipoteca · interés compuesto · libertad financiera</div></div><span>›</span></a>
     <a class="card tap calc-link" href="#/ia"><span class="pk-ic">✨</span><div class="grow"><div class="t">Asistente</div><div class="s">Pregunta por tus números: comparar periodos, en qué se va, ¿me lo puedo permitir?</div></div><span class="muted">›</span></a>
+    <a class="card tap calc-link" href="#/ayuda"><span class="pk-ic">📖</span><div class="grow"><div class="t">Guía</div><div class="s">Cómo se usa cada parte de Financito</div></div><span class="muted">›</span></a>
 
     <h2>Tus cuentas</h2>
     ${L.inicio ? `<div class="card"><ul class="list">${tes.map((c) => { const s = L.balanceToDate(c.codigo); return `<li class="tap" data-cta="${esc(c.codigo)}"><div class="grow"><div class="t">${esc(c.nombre)}</div><div class="s">${esc(displayGroup(c))}</div>${c.notas ? `<div class="cta-nota">📝 ${esc(c.notas)}</div>` : ''}</div><div class="amount ${s < 0 ? 'neg' : ''}">${eur(s)}</div></li>`; }).join('') || '<li class="muted">Sin saldo en ninguna cuenta</li>'}</ul></div>`
@@ -2737,7 +2739,8 @@ function viewAjustes() {
 
   if (S.ajTab === 'datos') {
     const ult = L.config.ultima_copia; const dias = ult ? Math.round((Date.parse(todayISO()) - Date.parse(ult)) / 864e5) : null;
-    body = `<h2>Copia de seguridad</h2>
+    body = `<a class="card tap calc-link" href="#/ayuda" style="margin-bottom:4px"><span class="pk-ic">📖</span><div class="grow"><div class="t">Guía de Financito</div><div class="s">Cómo se usa cada parte, paso a paso, y cómo activar la IA</div></div><span class="muted">›</span></a>
+    <h2>Copia de seguridad</h2>
     <div class="card stack"><p class="small ${dias === null || dias > 30 ? 'neg' : 'muted'}" style="margin:0">${dias === null ? 'Aún no has hecho ninguna copia.' : dias === 0 ? 'Última copia: hoy.' : `Última copia: hace ${dias} día${dias === 1 ? '' : 's'}.`}</p>
       ${S.store.kind === 'google' ? '<button class="btn block primary" id="bkdrive">Copia en tu Google Drive</button>' : ''}
       <button class="btn block" id="bkxlsx">Descargar en Excel</button>
@@ -3011,6 +3014,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 initCalc({ S, $, $$, esc, view });
+initAyuda({ S, $, $$, esc, view });
 initIA({ S, $, $$, esc, view, fmt, formModal, setConfig, reload, closeModal, toast });
 initImport({
   S, $, $$, esc, toast, fail, view, render, reload, setConfig, openPicker, emojiFor, newEntry, entrarPrueba,
