@@ -698,7 +698,7 @@ const DINERO = ['Tesorería', 'Inversiones', 'Bancos', 'Bancos y efectivo'];
 // Lo que cambia tu patrimonio sin ser cosa tuya: revalorizaciones de inversiones y descuadres del cierre.
 // No cuentan como ingreso ni gasto en ningún total; se enseñan aparte, después del resultado.
 export const AJ_REV = new Set(['663', '763']); export const AJ_DESC = new Set(['659', '759']);
-const esAj = (c) => AJ_REV.has(c) || AJ_DESC.has(c);
+export const esAj = (c) => AJ_REV.has(c) || AJ_DESC.has(c);
 // Cuentas puente: lo devengado que aún no ha pasado por el banco y lo que te deben de gastos compartidos
 export const CTA = { cobrar: '431', pagar: '411', meDeben: '440' };
 export const CTA_DEF = {

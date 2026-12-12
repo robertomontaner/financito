@@ -730,3 +730,17 @@ p .tip-i { margin: 0 2px; cursor: default; }
 .ix-mov input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--accent); }
 .ix-edit { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
 .ix-edit input { width: 100%; min-width: 0; margin-top: 2px; }
+
+/* asistente */
+.ia { display: flex; flex-direction: column; }
+.ia-chat { display: flex; flex-direction: column; gap: 8px; min-height: 38vh; max-height: 58vh; overflow-y: auto; padding: 4px 2px 8px; }
+.ia-msg { max-width: 92%; padding: 9px 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); font-size: 14.5px; line-height: 1.45; }
+.ia-msg p { margin: 0 0 6px; } .ia-msg p:last-child, .ia-msg ul:last-child { margin-bottom: 0; }
+.ia-msg ul { margin: 0 0 6px; padding-left: 18px; }
+.ia-msg.yo { align-self: flex-end; background: var(--accent); color: #fff; border-color: transparent; }
+.ia-msg.error { border-color: var(--neg, #b3261e); }
+.ia-vacio { margin: auto 0; text-align: center; padding: 18px 6px; }
+.ia-sug { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 12px; }
+.ia-sug button { font: inherit; font-size: 13px; padding: 7px 11px; border-radius: 99px; border: 1px solid var(--line); background: var(--surface); color: inherit; cursor: pointer; text-align: left; }
+.ia-form { display: flex; gap: 8px; align-items: flex-end; margin-top: 6px; }
+.ia-form textarea { flex: 1; min-width: 0; resize: none; }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CTA } from '../js/model.js';
+import { CTA, round2 } from '../js/model.js';
 import { libro, base, mov } from './libro.js';
 
 test('saldos: el banco y la inversión cuadran con lo apuntado', () => {
@@ -135,4 +135,45 @@ test('previsión de caja: saldo de hoy más lo ya decidido', () => {
   assert.equal(p.saldo, 3460);
   assert.equal(p.fin, 3460 - 200 - 30, 'el pendiente que vence este mes y el automático del día 28 que aún no ha pasado');
   assert.deepEqual(p.items.map((x) => x.v).sort((a, b) => a - b), [-200, -30]);
+});
+
+// ---------- asistente: las herramientas que usa la IA ----------
+import { totales as iaTotales, movimientos as iaMovs, saldos as iaSaldos, situacion as iaSituacion, preguntar, sistema } from '../js/ia.js';
+
+test('asistente: totales de un periodo cuadran con la PyG y dejan aparte inversiones y descuadres', () => {
+  const L = libro({ diario: base() });
+  const t = iaTotales(L, { desde: '2026-01-01', hasta: '2026-01-31', por_mes: true }); const real = L.realMes('2026-01');
+  assert.equal(t.ingresos, round2(real.ing)); assert.equal(t.gastos, round2(real.gas)); assert.equal(t.ahorro, round2(real.ing - real.gas));
+  assert.equal(round2(t.gastos_por_categoria.reduce((s, c) => s + c.total, 0)), t.gastos);
+  assert.deepEqual(Object.keys(t.por_mes), ['2026-01']); assert.equal(t.dias, 31);
+  assert.ok(iaTotales(L, { desde: 'ayer', hasta: 'hoy' }).error);
+});
+
+test('asistente: buscar movimientos por texto y por cuenta, con total y reparto por mes', () => {
+  const L = libro({ diario: base() });
+  const m = iaMovs(L, { texto: 'super', tipo: 'gasto' });
+  assert.ok(m.n >= 1); assert.equal(m.total, round2(m.muestra.reduce((s, r) => s + r.importe, 0))); assert.equal(round2(Object.values(m.por_mes).reduce((s, x) => s + x.total, 0)), m.total);
+  assert.ok(m.muestra.every((r) => /s[uú]per/i.test(r.concepto)));
+  assert.ok(iaMovs(L, { cuenta: 'no existe esta cuenta' }).error);
+  assert.equal(iaMovs(L, { texto: 'super', limite: 1 }).muestra.length, 1);
+});
+
+test('asistente: saldos, situación y conversación con herramientas (API simulada)', async () => {
+  const L = libro({ diario: base() });
+  const s = iaSaldos(L, { fecha: '2026-01-31' }); assert.equal(s.total_bancos, round2(s.bancos.reduce((t, x) => t + x.saldo, 0)));
+  const si = iaSituacion(L, { hoy: '2026-01-31' }); assert.equal(si.mes, '2026-01'); assert.equal(si.ahorro_mes, round2(si.ingresos_mes - si.gastos_mes));
+  assert.match(sistema(L, '2026-01-31'), /Hoy es 2026-01-31/);
+  // la API pide primero una herramienta y luego contesta
+  const vistos = []; let n = 0;
+  const fetchFn = async (url, opt) => {
+    const body = JSON.parse(opt.body); vistos.push(body); assert.equal(opt.headers['x-api-key'], 'sk-ant-prueba'); n++;
+    return { ok: true, status: 200, json: async () => (n === 1
+      ? { stop_reason: 'tool_use', usage: { input_tokens: 100, output_tokens: 20 }, content: [{ type: 'tool_use', id: 't1', name: 'totales', input: { desde: '2026-01-01', hasta: '2026-01-31' } }] }
+      : { stop_reason: 'end_turn', usage: { input_tokens: 200, output_tokens: 30 }, content: [{ type: 'text', text: 'Has ahorrado.' }] }) };
+  };
+  const usados = [];
+  const r = await preguntar({ L, clave: 'sk-ant-prueba', modelo: 'm', mensajes: [{ role: 'user', content: '¿Cómo fue enero?' }], alUsar: (x) => usados.push(x), fetchFn });
+  assert.equal(r.texto, 'Has ahorrado.'); assert.deepEqual(usados, ['totales']); assert.deepEqual(r.uso, { entrada: 300, salida: 50 });
+  const res = JSON.parse(vistos[1].messages.at(-1).content[0].content); assert.equal(res.ingresos, iaTotales(L, { desde: '2026-01-01', hasta: '2026-01-31' }).ingresos);
+  await assert.rejects(preguntar({ L, clave: 'x', modelo: 'm', mensajes: [], fetchFn: async () => ({ ok: false, status: 401, json: async () => ({ error: { message: 'invalid x-api-key' } }) }) }), /no es válida/);
 });

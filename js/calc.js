@@ -56,7 +56,7 @@ function permitir(st) {
 
 // ---------- 2. Filtro anti-compra impulsiva ----------
 function impulso(st) {
-  const d = { tipo: 'mejora', usosMes: '', anios: '', usos2s: '', frec: 3, necesidad: 3, satisf: 3, sustituye: 'no', sitio: 'si', visto: todayISO(), minutos: '', buscabas: 'no', presion: 'no', sinPvp: 'si', efectivo: 'producto', presupuesto: 'si', extrasOk: 'si' };
+  const d = { tipo: 'mejora', usosMes: '', anios: '', usos2s: '', frec: 3, necesidad: 3, satisf: 3, sustituye: 'no', sitio: 'si', diasEsp: '', minutos: '', buscabas: 'no', presion: 'no', sinPvp: 'si', efectivo: 'producto', presupuesto: 'si', extrasOk: 'si' };
   for (const [k, v] of Object.entries(d)) st[k] ??= v;
   const form = `<h3>📦 Compra</h3>${inTxt('producto', 'Producto', st.producto)}
     <div class="two">${inNum('precio', 'Precio €', st.precio)}${inSel('tipo', 'Tipo', st.tipo, [['necesidad', 'Necesidad'], ['mejora', 'Mejora'], ['capricho', 'Capricho']])}</div>
@@ -68,7 +68,7 @@ function impulso(st) {
     <div class="two">${inSel('satisf', 'Satisfacción esperada (1-5)', st.satisf, E15)}${inSel('sustituye', '¿Sustituye algo que ya tienes y funciona?', st.sustituye, SN)}</div>
     ${inSel('sitio', '¿Tiene un sitio definido en casa?', st.sitio, SN)}
     <h3>🧠 Impulso y decisión</h3>
-    <div class="two">${inDate('visto', 'Fecha en que lo descubriste', st.visto)}${inNum('minutos', 'Minutos dedicados a comparar', st.minutos)}</div>
+    <div class="two">${inNum('diasEsp', 'Días que llevas queriéndolo', st.diasEsp, 'Desde que lo viste por primera vez.')}${inNum('minutos', 'Minutos dedicados a comparar', st.minutos)}</div>
     <div class="two">${inSel('buscabas', '¿Ya estabas buscando algo así?', st.buscabas, SN)}${inSel('presion', '¿Hay oferta con prisa o presión?', st.presion, SN)}</div>
     <div class="two">${inSel('sinPvp', '¿Lo comprarías igual sin ver el «antes costaba»?', st.sinPvp, SN)}${inSel('efectivo', 'Si te dieran ese dinero en mano, ¿qué elegirías?', st.efectivo, [['producto', 'El producto'], ['dinero', 'El dinero']])}</div>
     <div class="two">${inSel('presupuesto', '¿Cabe cómodamente en tu presupuesto?', st.presupuesto, SN)}${inSel('extrasOk', '¿Los costes extra son asumibles?', st.extrasOk, SN)}</div>`;
@@ -78,7 +78,7 @@ function impulso(st) {
   const usos = Math.round(num(st.usosMes) * 12 * num(st.anios)); const porUso = usos > 0 ? coste / usos : null;
   const espera = precio < 50 ? 2 : precio < 150 ? 7 : precio < 500 ? 14 : precio < 1500 ? 30 : 60;
   const comparar = precio < 50 ? 10 : precio < 150 ? 20 : precio < 500 ? 45 : precio < 1500 ? 90 : 180;
-  const esperado = st.visto ? Math.max(0, dias(st.visto, todayISO())) : 0;
+  const esperado = st.diasEsp !== '' && st.diasEsp !== undefined ? Math.max(0, Math.round(num(st.diasEsp))) : (st.visto ? Math.max(0, dias(st.visto, todayISO())) : 0); // `visto`: lo guardado con la versión anterior
   const si = (k) => st[k] === 'si';
   // puntuación sobre 100: necesidad y uso (45), haber esperado y comparado (20), señales de decisión propia (20), encaje (15)
   const partes = [
