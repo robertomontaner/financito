@@ -217,7 +217,7 @@ Hacer push a `main` en `robertomontaner/financito`; GitHub Pages despliega en un
 - **Formato y gráficos:**
   - Las tablas de PyG y Balance llevan €.
   - Gráficos se muestra sin imprevistos por defecto.
-  - Gráficos e Inversiones se abren desde la topbar, no desde la barra inferior.
+  - Gráficos, Inversiones y Calculadoras (icono añadido en v74, pedido del usuario) se abren desde la topbar, no desde la barra inferior.
 - **Variación de inversiones y descuadres, siempre aparte (11/12/2026):** 663/763 y 659/759 (`AJ_REV`, `AJ_DESC` en model.js) no cuentan como ingreso ni gasto en ningún total: `pyg`, `pygCols`, `gastoMes`, `ingresoMes`, `realMes`, `salud`, `aplicacion` (salvo `{rev:true}`), Inicio, Reporte, Gráficos y calculadoras. Se enseñan después del resultado: en la PyG, bloque «Aparte: no es cosa tuya» (± variación de inversiones, ± descuadres, = cambio total de tu patrimonio; `pygCols().ajustes` y `resultadoTotal`); en Gráficos, nota `.wf-aparte` bajo la cascada (que termina en «= Ahorro»); en el Balance, el PN separa «Ahorro acumulado» de «Variación de inversiones y descuadres» (`ajustesAcumulados`). El usuario quiere leer sus hábitos del mes sin que lo invertido lo tape.
 - **Revisión de errores:** vive en Ajustes → Datos (ruta `#/revision`, `viewRevision`), no en Informes (decisión del usuario).
 - **Inversión como ahorro:** no se crea categoría de gasto para lo invertido; se enseña como aplicación del ahorro. El usuario no quiere enlazar los traspasos con la sección Inversiones (lo que hay en la cuenta no coincide con lo que mete).

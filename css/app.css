@@ -770,3 +770,12 @@ p .tip-i { margin: 0 2px; cursor: default; }
 .ay-flujo i { font-style: normal; color: var(--muted); }
 .ay-flujo div { display: grid; gap: 4px; }
 .prev-t td .small { font-weight: 400; white-space: normal; }
+/* asistente: nada puede ser más ancho que la pantalla (palabras o cifras largas, cabecera) y el texto de la caja va a 16 px para que iOS no haga zoom al tocarla */
+.ia { max-width: 100%; min-width: 0; overflow-x: hidden; }
+.ia > .row { flex-wrap: wrap; min-width: 0; }
+.ia > .row > span { min-width: 0; }
+.ia-chat { overflow-x: hidden; }
+.ia-msg { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+.ia-form { max-width: 100%; }
+.ia-form textarea { font-size: 16px; }
+@media (max-width: 420px) { #topbar-actions { gap: 0; } #topbar-actions .iconbtn { padding: 6px 6px; } }
