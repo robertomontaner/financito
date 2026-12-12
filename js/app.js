@@ -542,7 +542,7 @@ function render() {
   document.body.classList.toggle('ia-full', r === 'ia'); // el asistente va a pantalla completa, sin cabecera ni barra
   (ROUTES[r] || viewInicio)();
   // botón flotante del asistente: solo con la IA activada (hay clave), pequeño, encima de la barra de abajo; no sale dentro del propio asistente
-  let fab = $('#ia-fab'); const conIA = !!iaClave() && r !== 'ia';
+  let fab = $('#ia-fab'); const conIA = !!iaClave() && r !== 'ia' && r !== 'apuntar'; // en Apuntar ya está «Dímelo» y taparía el botón Guardar
   if (conIA && !fab) { fab = document.createElement('a'); fab.id = 'ia-fab'; fab.href = '#/ia'; fab.setAttribute('aria-label', 'Asistente'); fab.title = 'Asistente'; fab.textContent = '✨'; document.body.appendChild(fab); }
   if (fab) fab.hidden = !conIA;
   view().focus({ preventScroll: true });
@@ -712,7 +712,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 84; // la misma que CACHE en sw.js
+const VERSION = 85; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
@@ -856,10 +856,14 @@ function viewApuntar() {
   };
   let body = '';
   const fecha = `<div class="field"><label class="lbl" for="f_fecha">Fecha</label><input type="date" id="f_fecha" name="fecha" value="${todayISO()}" required></div>`;
-  const importe = `<div class="field"><input class="bigamount" type="text" inputmode="decimal" name="importe" placeholder="0,00 €" autocomplete="off" required aria-label="Importe"></div>`;
-  const concepto = (ph) => `<div class="field"><label class="lbl" for="f_concepto">Concepto</label><input type="text" id="f_concepto" name="concepto" placeholder="${esc(ph)}" autocomplete="off"></div>`;
+  // formulario recogido (pedido del usuario: que quepa sin deslizar en el móvil): importe y concepto en una fila, las dos cuentas en dos columnas,
+  // y lo opcional (compartir, pagar luego, notas) como pastillas que se despliegan
+  const importe = `<div class="ap-top"><div class="field"><label class="lbl" for="f_importe">Importe</label><input class="bigamount" type="text" inputmode="decimal" id="f_importe" name="importe" placeholder="0,00 €" autocomplete="off" required></div>`;
+  const concepto = (ph) => `<div class="field"><label class="lbl" for="f_concepto">Concepto</label><input type="text" id="f_concepto" name="concepto" placeholder="${esc(ph)}" autocomplete="off"></div></div>`;
+  const dos = (a, b) => `<div class="ap-two">${a}${b}</div>`;
   const sel = (name, label, filter, def, createKind) => pickerField(name, label, filter, def, { createKind });
-  const notas = '<details style="margin-bottom:12px"><summary class="small muted">Notas</summary><textarea name="notas" style="margin-top:8px"></textarea></details>';
+  const notasD = '<details><summary>📝 Notas</summary><textarea name="notas" style="margin-top:8px"></textarea></details>';
+  const extras = (...ds) => `<div class="ap-extras">${ds.join('')}</div>`; const notas = extras(notasD);
 
   if (t === 'gasto') {
     const gastosCorr = L.cuentas.filter((c) => c.grupo === 'Gastos variables' && c.activa !== 0);
@@ -867,56 +871,62 @@ function viewApuntar() {
     const defCat = last('debe', gastosCorr[0]?.codigo || '');
     body = `${importe}${concepto('Lidl, gasolina, cena…')}
       <div class="quick" id="quick" style="margin-top:0">${gastosCorr.map((c) => `<button type="button" data-v="${esc(c.codigo)}" class="${c.codigo === defCat ? 'on' : ''}">${esc(c.nombre)}</button>`).join('')}</div>
-      ${sel('debe', 'Categoría', isGasto, defCat, 'gasto')}
-      ${sel('haber', 'Pagado con', isMoney, last('haber', firstTes))}
+      ${dos(sel('debe', 'Categoría', isGasto, defCat, 'gasto'), sel('haber', 'Pagado con', isMoney, last('haber', firstTes)))}
       <div class="two">${fecha}<div class="field"><label class="lbl">&nbsp;</label><label class="check"><input type="checkbox" name="imprevisto"> Imprevisto</label></div></div>
-      <details style="margin-bottom:12px" id="compbox"><summary class="small muted">¿Lo compartes? (te devolverán una parte)</summary>
+      ${extras(`<details id="compbox"><summary>🤝 Compartir</summary><p class="small muted" style="margin:8px 0 0">Te devolverán una parte.</p>
         <div class="row" style="gap:8px;margin-top:8px;align-items:flex-end"><div class="field grow" style="margin:0"><label class="lbl" for="f_dev">Me devolverán €</label><input type="text" inputmode="decimal" id="f_dev" name="devuelven" placeholder="0,00" autocomplete="off"></div><button type="button" class="btn sm" id="devmitad">La mitad</button></div>
-        <div class="hint" id="devhint">Como gasto cuenta solo tu parte. El resto queda en «Te deben» hasta que te lo devuelvan.</div></details>
-      <details style="margin-bottom:12px" id="pdtebox"><summary class="small muted">¿Aún no lo has pagado? (lo debes y lo pagarás más adelante)</summary>
+        <div class="hint" id="devhint">Como gasto cuenta solo tu parte. El resto queda en «Te deben» hasta que te lo devuelvan.</div></details>`,
+      `<details id="pdtebox"><summary>⏳ Pagar luego</summary><p class="small muted" style="margin:8px 0 0">Lo debes y lo pagarás más adelante.</p>
         <div class="field" style="margin:8px 0 0"><label class="lbl" for="f_venc">Lo pagaré el</label><input type="date" id="f_venc" name="vence"></div>
-        <div class="hint">Cuenta ya como gasto, pero queda en «Pendiente de pago» y no baja el banco. Ese día sale en la campanita: al darle al ✓ se paga desde la cuenta que has elegido arriba.</div></details>${notas}`;
+        <div class="hint">Cuenta ya como gasto, pero queda en «Pendiente de pago» y no baja el banco. Ese día sale en la campanita: al darle al ✓ se paga desde la cuenta que has elegido arriba. También puedes pagarlo antes en Pendientes.</div></details>`, notasD)}`;
   } else if (t === 'ingreso') {
     body = `${importe}${concepto('Nómina, comisión, venta…')}
-      ${sel('haber', 'Tipo de ingreso', isIngreso, last('haber', L.accountsOf('ingreso')[0]?.codigo), 'ingreso')}
-      ${sel('debe', 'Cobrado en', isMoney, last('debe', firstTes))}${fecha}<details style="margin-bottom:12px" id="pdtebox"><summary class="small muted">¿Aún no lo has cobrado? (te lo deben y llegará más adelante)</summary>
+      ${dos(sel('haber', 'Tipo de ingreso', isIngreso, last('haber', L.accountsOf('ingreso')[0]?.codigo), 'ingreso'), sel('debe', 'Cobrado en', isMoney, last('debe', firstTes)))}${fecha}${extras(`<details id="pdtebox"><summary>⏳ Cobrar luego</summary><p class="small muted" style="margin:8px 0 0">Te lo deben y llegará más adelante.</p>
         <div class="field" style="margin:8px 0 0"><label class="lbl" for="f_venc">Lo cobraré el</label><input type="date" id="f_venc" name="vence"></div>
-        <div class="hint">Cuenta ya como ingreso, pero queda en «Pendiente de cobro» y no sube el banco. Ese día sale en la campanita: al darle al ✓ entra en la cuenta que has elegido arriba.</div></details>${notas}`;
+        <div class="hint">Cuenta ya como ingreso, pero queda en «Pendiente de cobro» y no sube el banco. Ese día sale en la campanita: al darle al ✓ entra en la cuenta que has elegido arriba. También puedes cobrarlo antes en Pendientes.</div></details>`, notasD)}`;
   } else if (t === 'traspaso') {
     const pay = isPayer;
     body = `${importe}${concepto('Reparto, ahorro, aportación…')}
-      ${sel('haber', 'Desde', pay, last('haber', firstTes))}
-      ${sel('debe', 'Hacia', pay, last('debe', L.cuentas.find((c) => c.codigo === '540')?.codigo || firstTes))}${fecha}${notas}`;
+      ${dos(sel('haber', 'Desde', pay, last('haber', firstTes)), sel('debe', 'Hacia', pay, last('debe', L.cuentas.find((c) => c.codigo === '540')?.codigo || firstTes)))}${fecha}${notas}`;
   } else if (t === 'activo') {
     const act = (c) => kindOf(c) === 'bien';
     body = `${importe}${concepto('Patinete, impresora, entrada piso…')}
-      ${sel('debe', 'Tipo de bien', act, last('debe', '218'), 'bien')}
-      ${sel('haber', 'Pagado con', isMoney, last('haber', firstTes))}${fecha}
+      ${dos(sel('debe', 'Tipo de bien', act, last('debe', '218'), 'bien'), sel('haber', 'Pagado con', isMoney, last('haber', firstTes)))}${fecha}
       <div class="field"><label class="check"><input type="checkbox" name="amortizar" id="f_amortizar"> Amortizar (repartir el gasto en el tiempo)</label></div>
       <div id="amortbox" hidden class="two"><div class="field"><label class="lbl">Vida útil (años)</label><input type="text" inputmode="decimal" name="vida" value="3"></div><div class="field"><label class="lbl">Valor residual €</label><input type="text" inputmode="decimal" name="residual" value="0"></div></div>${notas}`;
   } else {
     body = `${importe}${concepto('Concepto')}
-      ${sel('debe', 'Debe (recibe)', () => true, last('debe', ''))}
-      ${sel('haber', 'Haber (entrega)', () => true, last('haber', ''))}
+      ${dos(sel('debe', 'Debe (recibe)', () => true, last('debe', '')), sel('haber', 'Haber (entrega)', () => true, last('haber', '')))}
       <div class="two">${fecha}<div class="field"><label class="lbl" for="f_clase">Clase</label><select id="f_clase" name="clase">${Object.entries(CLASES).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select></div></div>${notas}`;
   }
 
+  const conIA = ['gasto', 'ingreso', 'traspaso'].includes(t) && S.store.kind !== 'offline'; const conHab = t === 'gasto' || t === 'ingreso';
+  if (S.apDim || S.apPre) S.apVer = 'dim'; // viene de «Dímelo»: su panel abierto para ver la nota
   view().innerHTML = `${apTabsHtml(t, L)}
-    <div class="flow" style="margin-top:12px">ℹ ${esc(flows[t])}</div>
-    ${['gasto', 'ingreso', 'traspaso'].includes(t) && S.store.kind !== 'offline' ? `<form class="dimelo" id="dimelo"><input id="dimtxt" placeholder="✨ Dímelo: «ayer 23 € de cena con la Revolut»" autocomplete="off" aria-label="Apuntar con una frase">${window.SpeechRecognition || window.webkitSpeechRecognition ? '<button type="button" class="btn sm" id="dimmic" aria-label="Dictar">🎤</button>' : ''}<button class="btn sm">Rellenar</button></form><div class="small muted" id="dimnota" style="margin:-4px 2px 8px" hidden></div><hr class="ap-sep">` : ''}
-    ${t === 'gasto' || t === 'ingreso' ? '<div id="habit"></div>' : ''}
-    <form id="apunte" novalidate>${body}<button class="btn primary block" type="submit">Guardar</button></form>`;
+    <div class="ap-bar"><span class="ap-que">${esc(flows[t])}</span>${conIA ? `<button type="button" class="ap-pill ${S.apVer === 'dim' ? 'on' : ''}" data-ver="dim" aria-expanded="${S.apVer === 'dim'}">✨ Dímelo</button>` : ''}${conHab ? `<button type="button" class="ap-pill ${S.apVer === 'hab' ? 'on' : ''}" data-ver="hab" aria-expanded="${S.apVer === 'hab'}" aria-label="Tus habituales">★ Habituales</button>` : ''}</div>
+    ${conIA ? `<div id="dimbox" ${S.apVer === 'dim' ? '' : 'hidden'}><form class="dimelo" id="dimelo"><input id="dimtxt" placeholder="«ayer 23 € de cena con la Revolut»" autocomplete="off" aria-label="Apuntar con una frase">${window.SpeechRecognition || window.webkitSpeechRecognition ? '<button type="button" class="btn sm" id="dimmic" aria-label="Dictar">🎤</button>' : ''}<button class="btn sm">Rellenar</button></form></div><div class="small muted" id="dimnota" style="margin:0 2px 8px" hidden></div>` : ''}
+    ${conHab ? '<div id="habit"></div>' : ''}
+    <form id="apunte" novalidate>${body}<div class="ap-save"><button class="btn primary block" type="submit">Guardar</button></div></form>`;
 
   bindApTabs();
   const form = $('#apunte');
   bindPickers(form);
+  // pastillas de atajos: abren o cierran su panel (solo uno a la vez)
+  let pintaHab = null;
+  $$('.ap-bar [data-ver]').forEach((b) => { b.onclick = () => {
+    S.apVer = S.apVer === b.dataset.ver ? null : b.dataset.ver;
+    $$('.ap-bar [data-ver]').forEach((x) => { const on = S.apVer === x.dataset.ver; x.classList.toggle('on', on); x.setAttribute('aria-expanded', on); });
+    const db = $('#dimbox'); if (db) { db.hidden = S.apVer !== 'dim'; if (!db.hidden) $('#dimtxt').focus(); }
+    pintaHab?.(form.elements.concepto?.value || '');
+  }; });
   $('#devmitad')?.addEventListener('click', () => { const v = round2(num(form.elements.importe.value) / 2); if (v) form.elements.devuelven.value = String(v).replace('.', ','); });
   // habituales: un toque rellena concepto, categoría, banco y el último importe (que queda seleccionado para cambiarlo)
   if (t === 'gasto' || t === 'ingreso') {
     const todos = habituales(t).filter((h) => !h.oculto); const hb = $('#habit');
     const pintar = (q = '') => {
-      const nq = norm(q).trim(); const lista = (nq ? todos.filter((h) => norm(h.concepto).includes(nq)) : todos).slice(0, nq ? 4 : 6);
-      hb.innerHTML = lista.length ? `<div class="habit-h"><span class="small muted">${nq ? 'Parecidos' : 'Tus habituales'}</span>${nq ? '' : '<button type="button" class="linkbtn small" id="habcfg">Gestionar</button>'}</div>
+      // los habituales salen al tocar ★; los «parecidos», solos, mientras se escribe el concepto
+      const nq = norm(q).trim(); const abierto = S.apVer === 'hab'; const lista = !nq && !abierto ? [] : (nq ? todos.filter((h) => norm(h.concepto).includes(nq)) : todos).slice(0, nq ? 4 : 8);
+      hb.innerHTML = !lista.length && abierto && !nq ? '<p class="small muted" style="margin:0 2px 8px">Aún no hay habituales: salen solos cuando repites un apunte un par de veces.</p>' : lista.length ? `<div class="habit-h"><span class="small muted">${nq ? 'Parecidos' : 'Tus habituales'}</span>${nq ? '' : '<button type="button" class="linkbtn small" id="habcfg">Gestionar</button>'}</div>
         <div class="habit">${lista.map((h) => `<button type="button" data-h="${todos.indexOf(h)}"><span class="pk-ic">${emojiFor(L.byCode[t === 'gasto' ? h.debe : h.haber])}</span><span class="hb-t">${h.fijo ? '★ ' : ''}${esc(h.concepto)}</span><span class="hb-s">${eur(h.importe)}</span></button>`).join('')}</div>` : '';
       $('#habcfg')?.addEventListener('click', () => gestionarHabituales(t));
       $$('[data-h]', hb).forEach((b) => { b.onclick = () => {
@@ -928,7 +938,7 @@ function viewApuntar() {
         pintar('');
       }; });
     };
-    pintar(); form.elements.concepto.addEventListener('input', (e) => pintar(e.target.value));
+    pintaHab = pintar; pintar(); form.elements.concepto.addEventListener('input', (e) => pintar(e.target.value));
   }
   $$('#quick button').forEach((b) => { b.onclick = () => { $$('#quick button').forEach((x) => x.classList.remove('on')); b.classList.add('on'); setPicker(form, 'debe', b.dataset.v); }; });
   if (form.elements.debe && $('#quick')) form.elements.debe.onchange = () => $$('#quick button').forEach((x) => x.classList.toggle('on', x.dataset.v === form.elements.debe.value));

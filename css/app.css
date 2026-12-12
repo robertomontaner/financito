@@ -812,3 +812,30 @@ body.ia-full .topbar, body.ia-full #nav, body.ia-full #prueba-bar, body.ia-full 
 .tab-n { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 999px; background: #c0392b; color: #fff; font-size: 11px; line-height: 18px; text-align: center; vertical-align: 1px; }
 .calc-tabs button.on .tab-n { background: var(--surface); color: var(--accent); }
 .ap-sep { border: 0; border-top: 1px solid var(--line); margin: 4px 0 14px; }
+
+/* Apuntar recogido: todo a la vista en el móvil sin deslizar */
+.ap-bar { display: flex; align-items: center; gap: 6px; margin: 10px 0 8px; min-width: 0; }
+.ap-que { flex: 1 1 auto; min-width: 0; font-size: 12.5px; color: var(--muted); line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ap-pill { flex: 0 0 auto; border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 999px; padding: 6px 11px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.ap-pill.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+#dimbox .dimelo { margin: 0 0 8px; }
+#apunte .ap-top { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 10px; align-items: end; }
+#apunte .ap-top .bigamount { font-size: 22px !important; padding: 8px 10px !important; text-align: left; height: 46px; }
+#apunte .ap-top input[name=concepto] { height: 46px; }
+#apunte .ap-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+#apunte .ap-two .picker { min-height: 46px; padding: 6px 8px; gap: 8px; }
+#apunte .ap-two .pk-ic { flex: 0 0 30px; width: 30px; height: 30px; font-size: 16px; }
+#apunte .ap-two .pk-sub, #apunte .ap-two .pk-caret { display: none; }
+#apunte .ap-two .pk-name { font-size: 14px; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; }
+#apunte .field { margin-bottom: 10px; }
+#apunte .quick { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: -2px 0 10px; padding-bottom: 2px; } #apunte .quick::-webkit-scrollbar { display: none; } #apunte .quick button { flex: 0 0 auto; white-space: nowrap; }
+#apunte .check { padding: 0 12px; height: 46px; }
+#apunte input[type=date] { height: 46px; }
+.ap-extras { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.ap-extras details { margin: 0; }
+.ap-extras summary { list-style: none; cursor: pointer; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 10px; font-size: 12.5px; white-space: nowrap; color: var(--muted); display: inline-block; }
+.ap-extras summary::-webkit-details-marker { display: none; }
+.ap-extras details[open] { flex: 1 0 100%; order: 9; }
+.ap-extras details[open] summary { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.ap-save { position: sticky; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 6px); z-index: 5; padding: 10px 0 2px; background: linear-gradient(to bottom, transparent, var(--bg) 35%); }
+.ap-save .btn { box-shadow: 0 4px 14px rgba(0, 0, 0, .12); }

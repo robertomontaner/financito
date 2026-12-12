@@ -22,7 +22,7 @@ export const GUIAS = [
     <li><strong>Ingreso</strong>: lo que te entra y en qué banco.</li>
     <li><strong>Traspaso</strong>: mover dinero entre tus cuentas (ahorrar, invertir, sacar efectivo). No es gasto ni ingreso.</li>
     <li><strong>Compra de un bien</strong>: algo que conserva valor (coche, ordenador). No cuenta como gasto de golpe.</li></ul>
-    <p><strong>Atajos:</strong> «Tus habituales» rellena con un toque lo que apuntas a menudo. Con la IA activada, «✨ Dímelo» entiende una frase como «ayer 23 € de cena con la Revolut».</p>
+    <p><strong>Atajos</strong> (arriba, a la derecha): «★ Habituales» despliega lo que apuntas a menudo y lo rellena con un toque; al escribir el concepto salen solos los parecidos. «✨ Dímelo» despliega una caja donde escribes o dictas una frase como «ayer 23 € de cena con la Revolut» (con la IA activada). Abajo, «Compartir», «Pagar luego» y «Notas» se despliegan al tocarlos.</p>
     <p><strong>Casos especiales (en gasto):</strong></p>
     <ul><li><strong>Imprevisto</strong>: algo excepcional (una avería). Cuenta como gasto, pero aparte, para no estropearte la lectura del mes normal.</li>
     <li><strong>¿Lo compartes?</strong>: si pagas tú y te devolverán una parte. Como gasto cuenta solo lo tuyo; el resto sale en Inicio como «Te deben».</li>
