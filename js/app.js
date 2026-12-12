@@ -11,7 +11,7 @@ import { initImport, viewImportar, abrirImportar, loadXLSX, reglasImp, reglasTxt
 import { operacionesDeTabla, posiciones, cruzar, filaInversion, BROKERS } from './invext.js';
 
 // ---------------- estado y utilidades de UI ----------------
-const S = { store: null, libro: null, loading: false, mes: ym(todayISO()), year: Number(todayISO().slice(0, 4)), informe: 'libro', periodo: 'mes', apuntar: 'gasto', diario: { q: '', mes: '', cuenta: '', n: 80 } };
+const S = { store: null, libro: null, loading: false, mes: ym(todayISO()), year: Number(todayISO().slice(0, 4)), informe: 'pyg', periodo: 'mes', apuntar: 'gasto', diario: { q: '', mes: '', cuenta: '', n: 80 } };
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -359,7 +359,8 @@ function renderCreate() {
   view().innerHTML = `<div class="login">
     <div class="logo-big">◧</div>
     <h1>Crear tu libro</h1>
-    <p>Voy a crear en tu Google Drive una hoja llamada <strong>«Financito · libro contable»</strong> con el plan de cuentas, el diario y el resto de pestañas.</p>
+    <p>Voy a crear en tu Google Drive una hoja llamada <strong>«Financito · libro contable»</strong> donde se guardarán tus datos. Solo tú puedes verla.</p>
+    <p class="small muted">Empiezas con unos bancos y categorías básicos (súper, transporte, ocio, vivienda, suministros, nómina…). Luego los cambias por los tuyos en Ajustes; en Ajustes → Datos tienes la guía «Empezar desde cero».</p>
     <button class="btn primary block" id="create">Crear hoja</button>
     <button class="btn block" id="out" style="margin-top:10px">Usar otra cuenta</button>
   </div>`;
@@ -488,7 +489,7 @@ function abrirConfirmar() {
     const saveRec = async (row) => { try { await S.store.update('Recordatorios', [row]); await reload(); closeModal(); render(); if (avisos()) abrirConfirmar(); } catch (e) { fail(e); } };
     $$('[data-rok]', m).forEach((b) => { b.onclick = () => { const r = recRow(b.dataset.rok); saveRec(r.repetir ? { ...r, fecha: siguienteFecha(normDate(r.fecha), r.repetir) } : { ...r, hecho: 1 }); }; });
     $$('[data-rpos]', m).forEach((b) => { b.onclick = () => { const r = recRow(b.dataset.rpos); saveRec({ ...r, fecha: addDays(todayISO(), 1) }); }; });
-    $('#gocierre2', m)?.addEventListener('click', () => { closeModal(); S.informe = 'cuadre'; S.cuadreFecha = cierre.fin; location.hash = '#/informes'; render(); });
+    $('#gocierre2', m)?.addEventListener('click', () => { closeModal(); S.movTab = 'cuadre'; S.cuadreFecha = cierre.fin; location.hash = '#/diario'; render(); });
   });
 }
 
@@ -627,7 +628,7 @@ function infRevision() {
   $$('[data-del]', box).forEach((b) => { b.onclick = async () => { const r = byId.get(b.dataset.del); if (!r || !confirm(`¿Borrar «${r.concepto}» (${eur(r.importe)}, ${r.fecha})?`)) return; try { await updateRows('Diario', [{ ...r, borrado: 1 }]); infRevision(); toastUndo(`Borrado: ${r.concepto || 'movimiento'}`, () => S.store.update('Diario', [r])); } catch (e) { fail(e); } }; });
   $$('[data-rec]', box).forEach((b) => { b.onclick = () => editRecurrente(b.dataset.rec); });
   $$('[data-conf]', box).forEach((b) => { b.onclick = abrirConfirmar; });
-  $$('[data-cz]', box).forEach((b) => { b.onclick = () => { S.informe = 'cuadre'; location.hash = '#/informes'; }; });
+  $$('[data-cz]', box).forEach((b) => { b.onclick = () => { S.movTab = 'cuadre'; location.hash = '#/diario'; }; });
 }
 
 // ---------------- PREVISIÓN DE CAJA (en Mes, solo el mes en curso) ----------------
@@ -701,7 +702,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 67; // la misma que CACHE en sw.js
+const VERSION = 68; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
@@ -1094,11 +1095,11 @@ function viewMes() {
       <p class="small muted">Cuánto quieres gastar como máximo en cada cosa, la pagues desde donde la pagues.</p>
       ${limites.length ? sobresHtml(limites) : ''}
       <button class="btn sm" id="addcat" style="margin-top:8px">+ Límite de categoría</button></details>
-    ${L.inicio ? `<a class="card row between" href="#/informes" id="gocierre" style="text-decoration:none;color:inherit;margin-top:12px"><div><strong>Cierre de saldos</strong><div class="small muted">Pon lo que dice cada banco y corrige los descuadres</div></div><span class="pk-caret">›</span></a>` : ''}
+    ${L.inicio ? `<a class="card row between" href="#/diario" id="gocierre" style="text-decoration:none;color:inherit;margin-top:12px"><div><strong>Cierre de saldos</strong><div class="small muted">Pon lo que dice cada banco y corrige los descuadres</div></div><span class="pk-caret">›</span></a>` : ''}
     <p class="small muted">Los cambios solo afectan a ${esc(mesLargo(m))}. El mes que viene empezarás copiando este plan.</p>`;
 
   $('#dedupe')?.addEventListener('click', () => juntarRepetidas(m));
-  $('#gocierre')?.addEventListener('click', () => { S.informe = 'cuadre'; });
+  $('#gocierre')?.addEventListener('click', () => { S.movTab = 'cuadre'; });
   $('#addIng').onclick = () => editLinea(null, 'ingreso');
   $('#addLine').onclick = () => editLinea(null, 'reparto');
   $('#addFijo').onclick = () => editRecurrente(null);
@@ -1229,7 +1230,18 @@ async function deshacerReparto() {
 }
 
 // ---------------- DIARIO ----------------
+// Movimientos tiene cuatro pestañas (decisión del usuario): la lista de siempre y, antes en Informes, el libro diario, el libro mayor y el cierre de saldos
+const MOV_TABS = [['mov', 'Movimientos'], ['libro', 'Diario'], ['mayor', 'Mayor'], ['cuadre', 'Cierres']];
+const movTabsHtml = () => `<div class="seg" id="movtabs" style="margin-bottom:12px">${MOV_TABS.map(([k, l]) => `<button data-mt="${k}" class="${S.movTab === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+const bindMovTabs = () => $$('#movtabs [data-mt]').forEach((b) => { b.onclick = () => { S.movTab = b.dataset.mt; viewDiario(); scrollTo(0, 0); }; });
 function viewDiario() {
+  if (!MOV_TABS.some(([k]) => k === S.movTab)) S.movTab = 'mov';
+  view().classList.toggle('wide', S.movTab !== 'mov');
+  if (S.movTab !== 'mov') {
+    const [t, d] = INF_HELP[S.movTab];
+    view().innerHTML = `${movTabsHtml()}<details class="infohelp"><summary><strong>${esc(t)}</strong> · <span class="muted">${esc(d.split('.')[0])}.</span></summary><p class="small">${esc(d)}</p></details><div id="inf" style="margin-top:12px"></div>`;
+    bindMovTabs(); ({ libro: infLibro, mayor: infMayor, cuadre: infCuadre })[S.movTab](); return;
+  }
   const L = S.libro; const st = S.diario;
   const months = [...new Set(L.activeRows.map((r) => ym(r.fecha)))].sort().reverse();
   let rows = [...L.activeRows];
@@ -1244,7 +1256,7 @@ function viewDiario() {
   const tot = rows.reduce((s, r) => s + (L.tipo(r.debe) === 'gasto' ? r.importe : 0), 0);
   const saldoCuenta = st.cuenta ? L.balanceToDate(st.cuenta) : null;
 
-  view().innerHTML = `
+  view().innerHTML = `${movTabsHtml()}
     <div class="row" style="gap:8px;margin-bottom:12px"><input type="search" id="q" class="grow" placeholder="Buscar concepto, cuenta, importe…" value="${esc(st.q)}"><a class="btn" href="#/importar" id="goimp" title="Importar un extracto del banco">⇪ Importar</a></div>
     <div class="two">
       <select id="fm"><option value="">Todos los meses</option>${months.map((m) => `<option value="${m}" ${st.mes === m ? 'selected' : ''}>${esc(mesLargo(m))}</option>`).join('')}</select>
@@ -1254,6 +1266,7 @@ function viewDiario() {
     <div class="card" style="margin-top:8px">${html || '<div class="empty">Nada por aquí.</div>'}
     ${rows.length > shown.length ? '<button class="btn block" id="more" style="margin-top:10px">Ver más</button>' : ''}</div>`;
   $('#goimp').onclick = (e) => { e.preventDefault(); abrirImportar('extracto'); };
+  bindMovTabs();
   const q = $('#q'); q.oninput = () => { st.q = q.value; clearTimeout(q._t); q._t = setTimeout(() => { viewDiario(); const n = $('#q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
   $('#fm').onchange = (e) => { st.mes = e.target.value; st.n = 80; viewDiario(); };
   $('#fc').onchange = (e) => { st.cuenta = e.target.value; st.n = 80; viewDiario(); };
@@ -1262,7 +1275,7 @@ function viewDiario() {
 }
 
 // ---------------- INFORMES ----------------
-const INFORMES = [['libro', 'Libro diario'], ['mayor', 'Libro mayor'], ['pyg', 'PyG'], ['balance', 'Balance'], ['cuadre', 'Bancos'], ['reporte', 'Reporte']];
+const INFORMES = [['pyg', 'PyG'], ['balance', 'Balance'], ['reporte', 'Reporte']];
 const INF_HELP = {
   libro: ['Libro diario', 'Todos los asientos en orden de fecha. Cada uno dice qué cuenta recibe (debe) y cuál entrega (haber). Debe y haber siempre suman lo mismo.'],
   mayor: ['Libro mayor', 'Los mismos asientos, pero ordenados por cuenta: cada cuenta es una «T» con el debe a la izquierda y el haber a la derecha. Cada movimiento aparece dos veces: en el debe de una cuenta y en el haber de otra. Toca un apunte para ver sus dos mitades iluminadas.'],
@@ -1272,7 +1285,7 @@ const INF_HELP = {
   cuadre: ['Cierre de saldos', 'Escribes lo que dice cada banco y Financito apunta una corrección donde no cuadre (céntimos, gastos olvidados).'],
 };
 function viewInformes() {
-  if (!INFORMES.some(([k]) => k === S.informe)) S.informe = 'libro';
+  if (!INFORMES.some(([k]) => k === S.informe)) S.informe = 'pyg';
   const [t, d] = INF_HELP[S.informe];
   view().innerHTML = `<div class="seg">${INFORMES.map(([k, l]) => `<button data-i="${k}" class="${S.informe === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <details class="infohelp"><summary><strong>${esc(t)}</strong> · <span class="muted">${esc(d.split('.')[0])}.</span></summary><p class="small">${esc(d)}</p>
@@ -1280,7 +1293,7 @@ function viewInformes() {
       <p class="small muted">La pestaña <strong>Mes</strong> es la de caja: el reparto solo pasa dinero de ${esc(S.libro.principal ? S.libro.nombre(S.libro.principal) : 'tu cuenta principal')} a otras cuentas (traspasos), así que cambia el balance de cada cuenta pero no la PyG.</p></details>
     <div id="inf" style="margin-top:12px"></div>`;
   $$('.seg button[data-i]').forEach((b) => { b.onclick = () => { S.informe = b.dataset.i; viewInformes(); }; });
-  ({ libro: infLibro, mayor: infMayor, pyg: infPyG, balance: infBalance, cuadre: infCuadre, reporte: infReporte })[INFORMES.some(([k]) => k === S.informe) ? S.informe : (S.informe = 'pyg')]();
+  ({ pyg: infPyG, balance: infBalance, reporte: infReporte })[INFORMES.some(([k]) => k === S.informe) ? S.informe : (S.informe = 'pyg')]();
 }
 
 // rango del periodo elegido
@@ -1657,7 +1670,7 @@ function infBalance() {
     <p class="small muted">Saldos a final de mes${L.inicio ? `, contando desde tu apertura del ${esc(L.inicio)}` : ''}. La variación del patrimonio debería coincidir con tu ahorro del mes (más revalorizaciones).</p>`;
   $('#goap')?.addEventListener('click', () => { setTimeout(apertura, 50); });
   goAccount($('#inf')); crosshair($('#inf'));
-  $$('#inf li.bs-acc[data-acc]').forEach((li) => { li.onclick = () => { S.informe = 'mayor'; S.mayorCuenta = li.dataset.acc; viewInformes(); scrollTo(0, 0); }; });
+  $$('#inf li.bs-acc[data-acc]').forEach((li) => { li.onclick = () => { S.movTab = 'mayor'; S.mayorCuenta = li.dataset.acc; location.hash = '#/diario'; scrollTo(0, 0); }; });
 }
 
 // al pasar el ratón por una celda se sombrean su fila y su columna
@@ -2361,7 +2374,7 @@ function viewInversiones() {
       <p><strong>Anualizada</strong> (geométrica, CAGR) = (valor ÷ invertido)<sup>365 / días</sup> − 1: lo que habría rendido cada año a interés compuesto. Con menos de un año exagera, tómala con cuidado.</p>
       <p><strong>TIR</strong> de los totales: la rentabilidad anual que pondera cuánto dinero y cuánto tiempo estuvo en cada inversión.</p>
       <p><strong>Desde un extracto</strong>: con el CSV de Trade Republic o los movimientos de la cuenta de MyInvestor se juntan las compras y ventas de cada valor. Si vendes una parte, sale la parte proporcional de lo invertido (coste medio). Con varias compras, la fecha de entrada es la media ponderada por importe. Los dividendos van en las notas. Volver a subir un extracto no duplica: te propone actualizar.</p>
-      <p class="muted">Este seguimiento va aparte de la contabilidad. Para que el balance refleje el valor de tus inversiones, usa Informes → Bancos (cierre de saldos) con tu cuenta de inversión.</p></div></details>`;
+      <p class="muted">Este seguimiento va aparte de la contabilidad. Para que el balance refleje el valor de tus inversiones, usa Movimientos → Cierres (cierre de saldos) con tu cuenta de inversión.</p></div></details>`;
   $$('[data-it]').forEach((b) => { b.onclick = () => { S.invTab = b.dataset.it; viewInversiones(); }; });
   $('#invnew').onclick = () => editInversion();
   $('#invfile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) invDesdeExtracto(f).catch(fail); };

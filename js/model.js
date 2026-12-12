@@ -58,6 +58,21 @@ export const CUENTAS_INICIALES = [
   ['778', 'Ingresos excepcionales', 'ingreso', 'Otros ingresos'],
 ].map(([codigo, nombre, tipo, grupo], i) => ({ codigo, nombre, tipo, grupo, orden: i + 1, activa: 1 }));
 
+// Plan de partida para una hoja nueva: bancos y categorías genéricos que cada persona adapta en Ajustes.
+// Mantiene los códigos que la app usa por defecto (5721 principal, 5726 fondo, 540 inversión) y las cuentas de sistema.
+export const CUENTAS_BASICAS = [
+  ['100', 'Patrimonio inicial', 'patrimonio', 'Patrimonio neto'], ['119', 'Histórico sin cuenta', 'patrimonio', 'Patrimonio neto'],
+  ['170', 'Hipoteca o préstamo', 'pasivo', 'Deudas'],
+  ['211', 'Vivienda', 'activo', 'Inmovilizado'], ['216', 'Mobiliario y hogar', 'activo', 'Inmovilizado'], ['217', 'Equipos informáticos', 'activo', 'Inmovilizado'], ['218', 'Vehículos', 'activo', 'Inmovilizado'], ['281', 'Amortización acumulada', 'activo', 'Inmovilizado'],
+  ['540', 'Inversiones', 'activo', 'Inversiones'],
+  ['5701', 'Efectivo', 'activo', 'Tesorería'], ['5721', 'Cuenta principal', 'activo', 'Tesorería'], ['5722', 'Cuenta de ahorro', 'activo', 'Tesorería'], ['5726', 'Fondo de imprevistos', 'activo', 'Tesorería'],
+  ['600', 'Súper y casa', 'gasto', 'Gastos variables'], ['601', 'Transporte', 'gasto', 'Gastos variables'], ['602', 'Salud y cuidado', 'gasto', 'Gastos variables'], ['603', 'Ocio y restaurantes', 'gasto', 'Gastos variables'], ['604', 'Compras', 'gasto', 'Gastos variables'], ['605', 'Viajes', 'gasto', 'Gastos variables'],
+  ['621', 'Vivienda (alquiler, comunidad)', 'gasto', 'Gastos fijos'], ['622', 'Suministros (luz, agua, internet)', 'gasto', 'Gastos fijos'], ['625', 'Seguros', 'gasto', 'Gastos fijos'], ['629', 'Suscripciones', 'gasto', 'Gastos fijos'],
+  ['659', 'Descuadres', 'gasto', 'Otros gastos'], ['662', 'Intereses hipoteca', 'gasto', 'Gastos financieros'], ['663', 'Pérdidas en inversiones', 'gasto', 'Gastos financieros'], ['681', 'Amortización', 'gasto', 'Amortizaciones'],
+  ['700', 'Nómina', 'ingreso', 'Ingresos'], ['705', 'Trabajo por cuenta propia', 'ingreso', 'Ingresos'],
+  ['759', 'Descuadres a favor', 'ingreso', 'Otros ingresos'], ['763', 'Ganancias en inversiones', 'ingreso', 'Ingresos financieros'], ['769', 'Otros ingresos financieros', 'ingreso', 'Ingresos financieros'], ['778', 'Ingresos excepcionales', 'ingreso', 'Otros ingresos'],
+].map(([codigo, nombre, tipo, grupo], i) => ({ codigo, nombre, tipo, grupo, orden: i + 1, activa: 1 }));
+
 export const RECURRENTES_INICIALES = [
   { nombre: 'Mamá', dia: 1, debe: '620', haber: '5721', importe: 250, clase: 'corriente', desde: '2027-01', hasta: '', activo: 0 },
   { nombre: 'Gimnasio', dia: 1, debe: '6291', haber: '5721', importe: 38.33, clase: 'corriente', desde: '2027-01', hasta: '', activo: 0 },

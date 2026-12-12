@@ -51,3 +51,15 @@ test('sin conexión: lo apuntado va a una cola, se ve al instante y se envía un
   assert.equal(await cola.enviar(st), 0); assert.equal(hoja.Diario.filter((r) => r[0] === 'q1').length, 1);
   void add;
 });
+
+import { seedData } from '../js/store.js';
+import { Libro, kindOf as kindOfC, CUENTAS_BASICAS } from '../js/model.js';
+test('hoja nueva: categorías básicas genéricas, con las cuentas que la app necesita y sin automatizaciones', () => {
+  const s = seedData(true); assert.equal(s.Cuentas, CUENTAS_BASICAS); assert.equal(s.Recurrentes.length, 0);
+  const codigos = s.Cuentas.map((c) => c.codigo); assert.equal(new Set(codigos).size, codigos.length, 'sin códigos repetidos');
+  for (const c of ['100', '540', '5701', '5721', '5726', '659', '759', '663', '763', '681', '281', '700']) assert.ok(codigos.includes(c), `falta ${c}`);
+  assert.ok(!s.Cuentas.some((c) => /mam[aá]|revolut|mediolanum|openbank|amazon|gimnasio/i.test(c.nombre)), 'nada personal');
+  const L = new Libro({ Cuentas: s.Cuentas, Diario: [], Config: [] }); assert.equal(L.principal, '5721'); assert.equal(L.fondo, '5726'); assert.ok(L.isInv('540'));
+  assert.ok(s.Cuentas.filter((c) => kindOfC(c) === 'gasto' && c.grupo === 'Gastos variables').length >= 5);
+  assert.ok(seedData().Cuentas.some((c) => c.nombre === 'Mediolanum'), 'el modo demo sigue con su plan');
+});

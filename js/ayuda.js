@@ -2,16 +2,22 @@
 let C = null;
 export function initAyuda(ctx) { C = ctx; }
 
+// captura de la app en modo demo (img/guia, se rehacen con tools/guia-capturas.cjs)
+const fig = (n, pie) => `<figure class="ay-fig"><img loading="lazy" src="img/guia/${n}.jpg" alt="${pie}" width="390" height="700"><figcaption>${pie}</figcaption></figure>`;
+
 export const GUIAS = [
   { id: 'empezar', e: '🚀', t: 'Empezar desde cero', html: `
     <p>Financito lleva tus cuentas con el método de los contables (cada movimiento sale de un sitio y va a otro), pero tú solo ves bancos, categorías y botones.</p>
+    ${fig('inicio', 'Inicio: cómo va el mes de un vistazo')}
+    <p>Una hoja nueva trae unos bancos y categorías básicos para que no empieces en blanco. Cámbialos por los tuyos:</p>
     <ol><li><strong>Tus bancos</strong>: en <a href="#/ajustes">Ajustes → Cuentas</a>, deja solo los que usas y añade los que falten. Marca cuál es la cuenta principal (donde cobras).</li>
     <li><strong>Saldos iniciales</strong>: en Ajustes → Datos, pon lo que tienes hoy en cada banco, lo que valen tus cosas y lo que debes. Desde ese día Financito sabe tu patrimonio.</li>
-    <li><strong>Categorías</strong>: en Ajustes → Categorías, adapta la lista a tu vida. Pocas y claras funcionan mejor que muchas.</li>
+    <li><strong>Categorías</strong>: en Ajustes → Categorías, renombra, añade o esconde. Pocas y claras funcionan mejor que muchas.</li>
     <li><strong>Lo que se repite</strong>: nómina, alquiler, suscripciones… en Ajustes → Automático. Se apuntan solos cada mes y tú solo confirmas.</li></ol>
     <p>Para trastear sin miedo, entra primero con «Probar con datos de ejemplo» o usa el modo pruebas.</p>` },
   { id: 'apuntar', e: '➕', t: 'Apuntar un gasto, un ingreso o un traspaso', html: `
     <p>El botón <strong>+</strong> de abajo. Arriba eliges qué es:</p>
+    ${fig('apuntar', 'Apuntar un gasto: importe, concepto, categoría y banco')}
     <ul><li><strong>Gasto</strong>: importe, concepto, categoría y con qué banco pagas.</li>
     <li><strong>Ingreso</strong>: lo que te entra y en qué banco.</li>
     <li><strong>Traspaso</strong>: mover dinero entre tus cuentas (ahorrar, invertir, sacar efectivo). No es gasto ni ingreso.</li>
@@ -24,6 +30,8 @@ export const GUIAS = [
     <p>Tras guardar sale «Deshacer» unos segundos. Para corregir algo más tarde, tócalo en Movimientos.</p>` },
   { id: 'mes', e: '🗓️', t: 'Mes: el plan de tu dinero', html: `
     <p>En <a href="#/mes">Mes</a> decides qué haces con lo que entra: cuánto esperas ingresar, tus gastos fijos, cuánto apartas a cada cuenta («sobres») y cuánto ahorras o inviertes.</p>
+    <div class="ay-flujo"><span>Ingresos</span><i>→</i><span class="p">Cuenta principal</span><i>→</i><div><span>Gastos fijos</span><span>Sobres para gastar</span><span>Ahorro e inversión</span></div></div>
+    ${fig('mes', 'Mes: lo previsto, lo que ya ha pasado y lo que queda')}
     <ul><li>Cada mes tiene su plan. Uno nuevo se empieza copiando el anterior y los cambios solo afectan a ese mes.</li>
     <li><strong>Hacer el reparto</strong> apunta de una vez los traspasos del mes desde tu cuenta principal.</li>
     <li>En cada sobre ves cuánto llevas gastado y cuánto te queda.</li>
@@ -31,21 +39,28 @@ export const GUIAS = [
     <p>Los <strong>límites por categoría</strong> («súper: 300 € al mes») se ponen en Informes y se ven en Inicio.</p>` },
   { id: 'campana', e: '🔔', t: 'La campanita: confirmar y avisos', html: `
     <p>Todo lo que Financito apunta solo (automáticos, cuotas de un préstamo) queda pendiente hasta que confirmas que pasó de verdad. Puedes confirmarlo, cambiarle el importe o descartarlo.</p>
+    ${fig('campana', 'La campanita: lo que espera tu confirmación')}
     <p>También te avisa de: pagos o cobros pendientes que vencen, recordatorios tuyos, el reporte del mes anterior y el cierre de saldos mensual.</p>` },
   { id: 'importar', e: '⇪', t: 'Importar el extracto del banco', html: `
     <p>En Movimientos → «⇪ Importar». Eliges la cuenta y el archivo que descargas de tu banco (CSV o Excel casi siempre).</p>
+    ${fig('importar', 'Importar: eliges el banco y subes el archivo')}
     <p>Financito compara cada línea con lo que ya tienes apuntado:</p>
     <ul><li>Lo que coincide se enlaza solo.</li><li>Lo parecido te lo pregunta («¿es este?»).</li><li>Lo nuevo te propone categoría y tú decides: añadir, cambiar o ignorar.</li></ul>
     <p>Nada se guarda hasta «Aplicar», y volver a subir el mismo archivo no duplica. Con «📌 Recordar siempre» creas una regla para ese concepto. Con la IA activada, un botón le pide categoría para los que la app no sabe clasificar.</p>` },
   { id: 'cierre', e: '🏦', t: 'Cierre de saldos: que cuadre con el banco', html: `
-    <p>En Informes → Bancos. Pones el saldo real de cada cuenta y Financito te enseña la diferencia con lo apuntado. Antes de guardar ves a dónde irá cada diferencia: un descuadre (algo que se te olvidó apuntar) o, en inversiones, lo que ha subido o bajado el mercado.</p>
+    <p>En <a href="#/diario">Movimientos</a> → pestaña Cierres. Pones el saldo real de cada cuenta y Financito te enseña la diferencia con lo apuntado. Antes de guardar ves a dónde irá cada diferencia: un descuadre (algo que se te olvidó apuntar) o, en inversiones, lo que ha subido o bajado el mercado.</p>
+    ${fig('cierre', 'Cierres: escribes el saldo real de cada cuenta')}
     <p>Hazlo una vez al mes: es lo que mantiene los números fiables. Solo se revisan las cuentas que rellenes.</p>` },
   { id: 'informes', e: '📊', t: 'Informes y gráficos', html: `
+    <div class="flowmap small"><span>Apuntar</span>→<span>Diario</span>→<span>Mayor</span>→<span>PyG</span>+<span>Balance</span></div>
     <ul><li><strong>PyG</strong>: ingresos menos gastos, por bloques (fijos, variables, imprevistos). Debajo, qué has hecho con tu ahorro.</li>
     <li><strong>Balance</strong>: lo que tienes, lo que debes y tu patrimonio neto, mes a mes.</li>
-    <li><strong>Libro diario y mayor</strong>: el detalle contable, cuenta por cuenta, para cuando quieres ver exactamente qué pasó.</li>
     <li><strong>Reporte</strong>: resumen del mes (o del año) listo para imprimir.</li>
     <li><strong><a href="#/graficos">Gráficos</a></strong>: en qué se va el dinero y de dónde entra. Toca una categoría o un banco para verla con lupa.</li></ul>
+    <p>El detalle contable está en <a href="#/diario">Movimientos</a>, en las pestañas de arriba: <strong>Diario</strong> (cada movimiento con la cuenta que recibe y la que entrega), <strong>Mayor</strong> (lo mismo, cuenta por cuenta, con su saldo) y <strong>Cierres</strong> (cuadrar con el banco).</p>
+    ${fig('pyg', 'PyG: ingresos, gastos por bloques y ahorro')}
+    ${fig('graficos', 'Gráficos: cómo se reparte lo que entra')}
+    ${fig('mayor', 'Mayor de una cuenta: cada movimiento con su contrapartida')}
     <p>En Inicio, «Salud financiera» resume tasa de ahorro, colchón y patrimonio con un semáforo.</p>` },
   { id: 'metodo', e: '🧭', t: 'Las ideas del método', html: `
     <ul><li><strong>Invertir no es gastar</strong>: lo que metes a invertir es ahorro que cambia de sitio, un traspaso.</li>
@@ -60,6 +75,7 @@ export const GUIAS = [
     <p>No toca tu contabilidad. Para que tu patrimonio refleje lo que valen, usa el cierre de saldos con tu cuenta de inversión.</p>` },
   { id: 'ia', e: '✨', t: 'Asistente con IA', html: `
     <p>Opcional. Usa los modelos de Claude con <strong>tu propia clave</strong>; sin ella, el resto de la app funciona igual.</p>
+    ${fig('asistente', 'El asistente: preguntas sobre tus números')}
     <p><strong>Activarlo:</strong></p>
     <ol><li>Crea una cuenta en console.anthropic.com, añade saldo (con unos pocos dólares hay para mucho) y pon un límite de gasto mensual.</li>
     <li>Crea una clave de API solo para Financito.</li>

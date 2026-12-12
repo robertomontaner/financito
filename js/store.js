@@ -1,5 +1,5 @@
 // Acceso a datos: Google Sheets (con login de Google) o modo demo en el navegador.
-import { TABLES, CUENTAS_INICIALES, RECURRENTES_INICIALES, uid, todayISO } from './model.js';
+import { TABLES, CUENTAS_INICIALES, CUENTAS_BASICAS, RECURRENTES_INICIALES, uid, todayISO } from './model.js';
 import { CONFIG } from './config.js';
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
@@ -81,10 +81,11 @@ const fromRows = (table, values) => {
   }).filter((o) => Object.entries(o).some(([k, v]) => k !== '_row' && v !== ''));
 };
 
-function seedData() {
+// `basico`: hoja nueva de cualquier persona (bancos y categorías genéricos, sin automatizaciones). Sin él, el plan del modo demo.
+export function seedData(basico = false) {
   return {
-    Cuentas: CUENTAS_INICIALES,
-    Recurrentes: RECURRENTES_INICIALES.map((r) => ({ id: uid(), ...r })),
+    Cuentas: basico ? CUENTAS_BASICAS : CUENTAS_INICIALES,
+    Recurrentes: basico ? [] : RECURRENTES_INICIALES.map((r) => ({ id: uid(), ...r })),
     Config: [{ clave: 'creado', valor: todayISO() }, { clave: 'version', valor: '2' }],
   };
 }
@@ -125,7 +126,7 @@ export class SheetsStore {
     });
     this.sheetId = created.spreadsheetId; LS.set('sheet_id', this.sheetId);
     await this.api(`https://www.googleapis.com/drive/v3/files/${this.sheetId}`, { method: 'PATCH', body: JSON.stringify({ appProperties: { [APP_PROP]: '1' } }) });
-    const seed = seedData();
+    const seed = seedData(true);
     const data = Object.keys(TABLES).map((t) => ({ range: `${t}!A1`, values: [TABLES[t], ...(seed[t] || []).map((o) => toRow(t, o))] }));
     await this.api(`https://sheets.googleapis.com/v4/spreadsheets/${this.sheetId}/values:batchUpdate`, {
       method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data }),

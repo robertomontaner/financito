@@ -759,3 +759,11 @@ p .tip-i { margin: 0 2px; cursor: default; }
 .ayuda summary::-webkit-details-marker { display: none; }
 .ay-body { padding: 0 16px 12px; font-size: 14.5px; line-height: 1.5; }
 .ay-body p { margin: 0 0 8px; } .ay-body ul, .ay-body ol { margin: 0 0 8px; padding-left: 20px; } .ay-body li { margin-bottom: 4px; }
+.ay-fig { margin: 10px auto 12px; max-width: 250px; text-align: center; }
+.ay-fig img { display: block; width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--line); box-shadow: 0 4px 14px rgba(0, 0, 0, .08); }
+.ay-fig figcaption { font-size: 12px; color: var(--muted); margin-top: 6px; }
+.ay-flujo { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; margin: 10px 0 12px; font-size: 12.5px; }
+.ay-flujo span { padding: 5px 9px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface); }
+.ay-flujo span.p { background: var(--accent-soft); color: var(--accent); border-color: transparent; font-weight: 600; }
+.ay-flujo i { font-style: normal; color: var(--muted); }
+.ay-flujo div { display: grid; gap: 4px; }
