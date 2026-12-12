@@ -529,6 +529,10 @@ function render() {
   view().classList.toggle('wide', ['graficos', 'informes', 'inversiones', 'importar', 'calc'].includes(r));
   view().classList.toggle('cols', ['inicio', 'mes', 'ajustes'].includes(r));
   (ROUTES[r] || viewInicio)();
+  // botón flotante del asistente: solo con la IA activada (hay clave), pequeño, encima de la barra de abajo; no sale dentro del propio asistente
+  let fab = $('#ia-fab'); const conIA = !!iaClave() && r !== 'ia';
+  if (conIA && !fab) { fab = document.createElement('a'); fab.id = 'ia-fab'; fab.href = '#/ia'; fab.setAttribute('aria-label', 'Asistente'); fab.title = 'Asistente'; fab.textContent = '✨'; document.body.appendChild(fab); }
+  if (fab) fab.hidden = !conIA;
   view().focus({ preventScroll: true });
 }
 
@@ -696,7 +700,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 65; // la misma que CACHE en sw.js
+const VERSION = 66; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
@@ -2744,6 +2748,9 @@ function viewAjustes() {
       <a class="btn block" href="#/importar" id="impext">Importar extracto del banco</a>
       <button class="btn block" id="impcl">Importar con ayuda de Claude (Excel, capturas…)</button>
       <label class="btn block" for="imp">Importar archivo de Financito (JSON)</label><input type="file" id="imp" accept=".json,application/json" hidden></div>
+    <h2>Asistente con IA</h2>
+    <div class="card stack"><p class="small muted" style="margin:0">${iaClave() ? `Activado · modelo ${esc(iaModelo())}. Sale el botón ✨ abajo a la derecha.` : 'Sin activar. Pon tu clave de la API de Anthropic para preguntar por tus números, apuntar con una frase y recibir propuestas en el importador.'}</p>
+      <button class="btn block" id="iaaj">${iaClave() ? 'Cambiar clave o modelo' : 'Activar con mi clave'}</button>${iaClave() ? '<a class="btn block" href="#/ia">Abrir el asistente</a>' : ''}</div>
     <h2>Revisar y probar</h2>
     <div class="card stack">
       <button class="btn block" id="gorev2">🩺 Revisión de errores y duplicados</button>
@@ -2793,6 +2800,7 @@ function viewAjustes() {
   $('#exp')?.addEventListener('click', () => copiaSeguridad('json'));
   $('#bkxlsx')?.addEventListener('click', () => copiaSeguridad('xlsx'));
   $('#bkdrive')?.addEventListener('click', () => copiaSeguridad('drive'));
+  $('#iaaj')?.addEventListener('click', () => configIA(() => render(), true));
   $('#gorev2')?.addEventListener('click', () => { location.hash = '#/revision'; });
   $('#prueba')?.addEventListener('click', entrarPrueba);
   $('#resetdemo')?.addEventListener('click', async () => { if (!confirm('¿Reiniciar los datos de ejemplo?')) return; S.store.reset(); await reload({ automations: true }); render(); });
