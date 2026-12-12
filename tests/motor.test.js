@@ -230,3 +230,16 @@ test('asistente: con una clave de OpenAI se traduce la conversación, las herram
   const ls = await cargarModelos('sk-proj-x', async () => ({ ok: true, status: 200, json: async () => ({ data: [{ id: 'gpt-6-sol', created: 1790000000 }, { id: 'gpt-6-luna', created: 1780000000 }, { id: 'gpt-image-2', created: 1795000000 }, { id: 'whisper-1', created: 1 }] }) }));
   assert.deepEqual(ls.map((x) => x.id), ['gpt-6-sol', 'gpt-6-luna']); assert.equal(modeloPorDefecto(ls, 'openai'), 'gpt-6-luna'); assert.equal(modeloPorDefecto([], 'openai'), 'gpt-6-luna');
 });
+
+test('asistente con OpenAI: reasoning_effort «none» para poder usar herramientas, y sin él si el modelo lo rechaza', async () => {
+  const L = libro({ diario: base() }); const cuerpos = [];
+  const ok = { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Vale.' } }], usage: {} }) };
+  await preguntar({ L, clave: 'sk-proj-x', modelo: 'gpt-6-luna', mensajes: [{ role: 'user', content: 'hola' }], fetchFn: async (u, o) => { cuerpos.push(JSON.parse(o.body)); return ok; } });
+  assert.equal(cuerpos[0].reasoning_effort, 'none');
+  const viejo = []; const f = async (u, o) => { const b = JSON.parse(o.body); viejo.push(b.reasoning_effort); return b.reasoning_effort ? { ok: false, status: 400, json: async () => ({ error: { message: "Unsupported parameter: 'reasoning_effort' is not supported with this model." } }) } : ok; };
+  const r = await preguntar({ L, clave: 'sk-proj-x', modelo: 'gpt-viejo', mensajes: [{ role: 'user', content: 'hola' }], fetchFn: f });
+  assert.equal(r.texto, 'Vale.'); assert.deepEqual(viejo, ['none', undefined]);
+  await preguntar({ L, clave: 'sk-proj-x', modelo: 'gpt-viejo', mensajes: [{ role: 'user', content: 'otra' }], fetchFn: f }); assert.deepEqual(viejo, ['none', undefined, undefined], 'la segunda vez ya no lo intenta');
+  const ls = [{ id: 'gpt-6-luna-healthcare' }, { id: 'gpt-6-sol' }, { id: 'gpt-6-luna' }]; assert.equal(modeloPorDefecto(ls, 'openai'), 'gpt-6-luna');
+  assert.equal(modeloPorDefecto([{ id: 'gpt-6-luna-healthcare' }], 'openai'), 'gpt-6-luna-healthcare');
+});

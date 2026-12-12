@@ -29,7 +29,8 @@ export async function cargarModelos(clave, fetchFn = fetch) {
 // por defecto, el modelo barato más reciente de la lista: Haiku en Anthropic; en OpenAI, «luna» y, si no, un «mini» o «nano»
 export function modeloPorDefecto(lista, prov = 'anthropic') {
   const ls = lista || []; const busca = (re) => ls.find((m) => re.test(m.id))?.id;
-  return (prov === 'openai' ? busca(/luna/i) || busca(/mini|nano/i) || ls[0]?.id : busca(/haiku/i)) || MODELO_BASE[prov];
+  // en OpenAI, el «luna» general (sin apellidos como -healthcare), y si no hay, un mini o nano general
+  return (prov === 'openai' ? busca(/^gpt-[\d.]+-luna$/i) || busca(/^gpt-[\d.]+-(mini|nano)$/i) || busca(/luna/i) || busca(/mini|nano/i) || ls[0]?.id : busca(/haiku/i)) || MODELO_BASE[prov];
 }
 const modelosGuardados = () => { try { return JSON.parse(localStorage.getItem(LS_MODELOS) || '[]'); } catch { return []; } };
 export const iaClave = () => String(C.S.libro.config.ia_clave || '').trim();
@@ -152,11 +153,19 @@ CÓMO ESTÁN LOS DATOS
 // =====================================================================
 // 2. Conversación con la API (bucle de herramientas)
 // =====================================================================
+const SIN_ESFUERZO = new Set(); // modelos de OpenAI que no aceptan el parámetro reasoning_effort
 // Una llamada al modelo. `cuerpo` va en formato Anthropic y la respuesta vuelve en ese formato, sea cual sea el proveedor.
 async function llamar({ clave, cuerpo, fetchFn = fetch }) {
   const oa = proveedor(clave) === 'openai';
-  const res = await fetchFn(oa ? 'https://api.openai.com/v1/chat/completions' : 'https://api.anthropic.com/v1/messages', { method: 'POST', headers: cabeceras(clave), body: JSON.stringify(oa ? aOpenAI(cuerpo) : cuerpo) });
-  const data = await res.json().catch(() => ({}));
+  const enviar = (c) => fetchFn(oa ? 'https://api.openai.com/v1/chat/completions' : 'https://api.anthropic.com/v1/messages', { method: 'POST', headers: cabeceras(clave), body: JSON.stringify(c) });
+  let res; let data;
+  if (oa) {
+    // Los modelos de OpenAI que «razonan» solo admiten herramientas aquí con reasoning_effort «none»; los que no razonan rechazan ese parámetro.
+    // Se prueba primero con él (salvo que ya se sepa que ese modelo no lo quiere) y, si lo rechaza, se repite sin él.
+    const c = aOpenAI(cuerpo); const con = !SIN_ESFUERZO.has(cuerpo.model);
+    res = await enviar(con ? { ...c, reasoning_effort: 'none' } : c); data = await res.json().catch(() => ({}));
+    if (con && res.status === 400 && /reasoning[_ ]effort/i.test(data?.error?.message || '')) { SIN_ESFUERZO.add(cuerpo.model); res = await enviar(c); data = await res.json().catch(() => ({})); }
+  } else { res = await enviar(cuerpo); data = await res.json().catch(() => ({})); }
   if (!res.ok) throw errorApi(res.status, data?.error?.message || `Error ${res.status}`, cuerpo.model);
   return oa ? deOpenAI(data) : data;
 }
