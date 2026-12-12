@@ -2,6 +2,7 @@
 // el proveedor se deduce de la clave (las de Anthropic empiezan por «sk-ant-»). Por dentro todo habla el formato de Anthropic y `llamar` lo traduce si hace falta. La clave está
 // guardada en su hoja privada (Config `ia_clave`), nunca en el repositorio.
 // La IA no hace cuentas con datos en bruto: pide lo que necesita con «herramientas» y Financito lo calcula (funciones puras de abajo).
+import { dictar } from './voz.js';
 import { round2, num, todayISO, ym, kindOf, esAj, AJ_REV, truthy } from './model.js';
 import { puedoPermitirmelo, antiImpulso, amortizarHipoteca, interesCompuesto, libertadFinanciera, basePrevision } from './calcpuro.js';
 
@@ -340,12 +341,8 @@ export function viewIA() {
     txt.addEventListener('input', crecer); crecer();
     $('#iasalir').onclick = () => { location.hash = S.iaVolver && S.iaVolver !== '#/ia' ? S.iaVolver : '#/inicio'; };
     const mic = $('#iamic');
-    if (mic) mic.onclick = () => {
-      const rec = new R(); rec.lang = 'es-ES'; rec.interimResults = false; mic.textContent = '🔴';
-      rec.onresult = (ev) => { const t = ev.results[0][0].transcript; if (t) enviar(t); };
-      rec.onerror = () => C.toast('No te he oído. Prueba otra vez o escríbelo.'); rec.onend = () => { if (mic.isConnected) mic.textContent = '🎤'; };
-      try { rec.start(); } catch { mic.textContent = '🎤'; }
-    };
+    // lo dictado se escribe en la caja (se ve mientras se habla) y no se envía solo: se repasa y se pulsa Enviar
+    if (mic) mic.onclick = () => dictar({ mic, campo: txt, toast: C.toast, alTerminar: () => { crecer(); } });
     $('#iacfg').onclick = () => configIA(() => viewIA(), true);
     if ($('#ianew')) $('#ianew').onclick = () => { S.ia = null; viewIA(); };
     $$('[data-sug]').forEach((b) => { b.onclick = () => enviar(b.dataset.sug); });

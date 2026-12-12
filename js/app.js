@@ -1,3 +1,4 @@
+import { dictar } from './voz.js';
 import { CONFIG } from './config.js';
 import { auth, AuthError, ConflictError, SheetsStore, LocalStore, PruebaStore, OfflineStore, cacheDb, cola } from './store.js';
 import { revisar, NIVEL } from './revision.js';
@@ -704,7 +705,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 76; // la misma que CACHE en sw.js
+const VERSION = 77; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
@@ -903,12 +904,7 @@ function viewApuntar() {
     dim.onsubmit = (e) => { e.preventDefault(); entender(); };
     if (S.apDim) { $('#dimtxt').value = S.apDim; S.apDim = null; entender(); }
     const mic = $('#dimmic');
-    if (mic) mic.onclick = () => {
-      const R = window.SpeechRecognition || window.webkitSpeechRecognition; const rec = new R(); rec.lang = 'es-ES'; rec.interimResults = false;
-      mic.textContent = '🔴'; rec.onresult = (ev) => { $('#dimtxt').value = ev.results[0][0].transcript; entender(); };
-      rec.onerror = () => toast('No te he oído. Prueba otra vez o escríbelo.'); rec.onend = () => { mic.textContent = '🎤'; };
-      try { rec.start(); } catch { mic.textContent = '🎤'; }
-    };
+    if (mic) mic.onclick = () => dictar({ mic, campo: $('#dimtxt'), toast, alTerminar: () => entender() });
   }
   const am = $('#f_amortizar'); if (am) am.onchange = () => { $('#amortbox').hidden = !am.checked; };
   if (!$('#dimnota') || $('#dimnota').hidden) setTimeout(() => form.elements.importe?.focus(), 50);
