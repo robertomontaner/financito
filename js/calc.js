@@ -1,7 +1,7 @@
 // Calculadoras (ruta #/calc). No guardan nada en la hoja: solo leen tus datos para rellenar valores de partida.
 // Lo que escribes se recuerda en este navegador (localStorage `calc`).
 import { round2, num, todayISO, ym, eur, fmt, kindOf } from './model.js';
-import { basePrevision, HORIZONTES, BASES, ANIOS } from './calcpuro.js';
+import { basePrevision, HORIZONTES, BASES } from './calcpuro.js';
 
 let C = null;
 export function initCalc(ctx) { C = ctx; }
@@ -12,7 +12,8 @@ const save = (k, v) => { try { const m = mem(); m[k] = v; localStorage.setItem(L
 const dias = (a, b) => Math.round((Date.parse(`${b}T12:00:00`) - Date.parse(`${a}T12:00:00`)) / 864e5);
 const pc = (v, d = 0) => `${fmt(v * 100, d)} %`;
 
-const CALCS = [['permitir', '¿Me lo puedo permitir?'], ['impulso', 'Filtro anti-impulso'], ['hipoteca', 'Amortizar hipoteca'], ['compuesto', 'Interés compuesto'], ['libertad', 'Libertad financiera'], ['prevision', 'Previsión de gastos']];
+// id, nombre y nombre corto (el corto es el del móvil: las seis caben en dos filas, sin deslizar)
+const CALCS = [['permitir', '¿Me lo puedo permitir?', '¿Puedo?'], ['impulso', 'Filtro anti-impulso', 'Anti-impulso'], ['hipoteca', 'Amortizar hipoteca', 'Hipoteca'], ['compuesto', 'Interés compuesto', 'Compuesto'], ['libertad', 'Libertad financiera', 'Libertad'], ['prevision', 'Previsión de gastos', 'Previsión']];
 
 // ---------- piezas de formulario ----------
 const inNum = (k, label, v, hint = '') => `<div class="field"><label class="lbl" for="c_${k}">${label}</label><input type="text" inputmode="decimal" id="c_${k}" data-k="${k}" value="${v === '' || v === undefined || v === null ? '' : String(v).replace('.', ',')}" autocomplete="off">${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
@@ -185,34 +186,43 @@ function libertad(st) {
 let prevIA = null; // { clave, res } de la última previsión pedida a la IA (no se guarda)
 const BLQ = { fijos: 'Fijos', variables: 'Del día a día', financieros: 'Financieros', imprevistos: 'Imprevistos' };
 function prevision(st) {
-  st.horizonte ??= 'mes'; st.base ??= '3m'; st.anios ??= 3; const mismo = st.base === 'mismo';
-  const form = `${inSel('horizonte', '¿Qué quieres prever?', st.horizonte, HORIZONTES)}${inSel('base', 'Basándome en…', st.base, BASES)}${inSel('anios', '¿De cuántos años?', st.anios, ANIOS)}
-    <p class="small muted" style="margin:0 0 10px">La columna «Por tu media» la calcula Financito. La IA parte de ahí y la ajusta mirando el ritmo de este mes, la tendencia y la época del año. Es una estimación, no un dato.</p>`;
-  const b = basePrevision(C.S.libro, { horizonte: st.horizonte, base: st.base, anios: st.anios }); const clave = `${st.horizonte}|${st.base}|${mismo ? st.anios : ''}|${b.hoy}`;
+  st.horizonte ??= 'mes'; st.base ??= '3m'; st.incluir = Array.isArray(st.incluir) ? st.incluir : []; const mismo = st.base === 'mismo';
+  const arg = { horizonte: st.horizonte, base: st.base, incluir_anios: st.incluir };
+  const form = `${inSel('horizonte', '¿Qué quieres prever?', st.horizonte, HORIZONTES)}${inSel('base', 'Basándome en…', st.base, BASES)}<div class="field" id="prevanios"></div>
+    <p class="small muted" style="margin:0 0 10px">La columna «Te falta» la calcula Financito con tu media. La IA parte de ahí y la ajusta mirando el ritmo de este mes, la tendencia y la época del año. Es una estimación, no un dato.</p>`;
+  const b = basePrevision(C.S.libro, arg); const clave = `${st.horizonte}|${st.base}|${st.incluir.join('+')}|${b.hoy}`;
   const ia = prevIA && prevIA.clave === clave ? prevIA.res : null; const cats = ia ? ia.categorias : b.categorias;
   if (!cats.length) return { form, res: '<p class="muted small">Aún no hay gastos apuntados en esos meses para hacer una previsión.</p>' };
   const fecha = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
   const grupos = [...new Set(cats.map((c) => c.bloque))];
   const res = `<div class="kpis ${ia ? 'g2' : ''}">${kpi('Te falta por gastar, por tu media', eur(b.total_previsto_por_media, 0), `del ${fecha(b.desde)} al ${fecha(b.hasta)}`)}${ia ? kpi('Según la IA', eur(ia.total_ia, 0), 'estimación', 'pos') : ''}</div>
     ${ia && ia.comentario ? `<div class="banner" style="margin-top:10px">✨ ${C.esc(ia.comentario)}</div>` : ''}
-    <div class="tablewrap" style="margin-top:10px"><table class="rep prev-t"><tr><th>Categoría</th><th>${mismo ? 'Este mes, otros años' : 'Media/mes'}</th><th>Llevas este mes</th><th>Te falta, por tu media</th>${ia ? '<th>IA</th>' : ''}</tr>
+    <div class="tablewrap" style="margin-top:10px"><table class="rep prev-t"><tr><th>Categoría</th><th>${mismo ? 'Otros años' : 'Media'}</th><th>Llevas</th><th>Te falta</th>${ia ? '<th>IA</th>' : ''}</tr>
       ${grupos.map((g) => `<tr class="dim"><td colspan="${ia ? 5 : 4}">${BLQ[g] || g}</td></tr>${cats.filter((c) => c.bloque === g).map((c) => `<tr><td>${C.esc(c.cuenta)}${ia && c.motivo ? `<div class="small muted">${C.esc(c.motivo)}</div>` : ''}</td><td class="n">${fmt(c.media_mensual, 0)}</td><td class="n">${fmt(c.gastado_este_mes, 0)}</td><td class="n">${c.bloque === 'fijos' && c.previsto_por_media < 0.5 && c.gastado_este_mes > 0.5 ? '<span class="small muted">ya pagado</span>' : fmt(c.previsto_por_media, 0)}</td>${ia ? `<td class="n"><strong>${c.previsto_ia === null ? '—' : fmt(c.previsto_ia, 0)}</strong></td>` : ''}</tr>`).join('')}`).join('')}
     </table></div>
     <button class="btn primary block" id="previa" type="button" style="margin-top:12px">${ia ? '✨ Volver a pedir la previsión' : '✨ Pedir la previsión a la IA'}</button>
-    <p class="small muted" style="margin-top:8px">Meses de referencia: ${!b.meses_de_referencia.length ? '—' : mismo ? b.meses_de_referencia.join(', ') : `${b.meses_de_referencia[0]} a ${b.meses_de_referencia.at(-1)} (${b.meses_de_referencia.length})`}.${mismo ? ' Cada mes se compara con ese mismo mes de otros años.' : ''}${b.aviso ? ` ${C.esc(b.aviso)}` : ''} En los fijos, «por tu media» es lo que falta hasta su media del mes; en lo demás, la media por los días que quedan. Sin imprevistos${b.imprevistos_media_mensual > 0 ? ` (de media, ${eur(b.imprevistos_media_mensual, 0)} al mes)` : ''}.${ia ? ` ${ia.usoTxt}` : ''}</p>`;
+    <p class="small muted" style="margin-top:8px">Meses de referencia: ${!b.meses_de_referencia.length ? '—' : mismo || st.incluir.length ? b.meses_de_referencia.join(', ') : `${b.meses_de_referencia[0]} a ${b.meses_de_referencia.at(-1)} (${b.meses_de_referencia.length})`}.${mismo ? ' Cada mes se compara con ese mismo mes de otros años.' : st.incluir.length ? ` A cada mes se le suma ese mismo mes de ${st.incluir.join(', ')}.` : ''}${b.aviso ? ` ${C.esc(b.aviso)}` : ''} «Media» es lo normal en un mes y «Llevas», lo de este. En los fijos, «Te falta» es lo que queda hasta su media del mes; en lo demás, la media por los días que quedan. Sin imprevistos${b.imprevistos_media_mensual > 0 ? ` (de media, ${eur(b.imprevistos_media_mensual, 0)} al mes)` : ''}.${ia ? ` ${ia.usoTxt}` : ''}</p>`;
   return { form, res, clave, base: b };
 }
 // botón de la IA: se enlaza cada vez que se pinta el resultado
 function bindPrevision(st, pintar) {
-  const fa = C.$('#c_anios')?.closest('.field'); if (fa) fa.hidden = st.base !== 'mismo'; // el selector de años solo pinta con «los mismos meses de otros años»
+  // años cuyos mismos meses se tienen en cuenta: uno o varios, se van sumando a la base (o son lo único, con «Solo los mismos meses…»)
+  const fa = C.$('#prevanios');
+  if (fa) {
+    const disp = basePrevision(C.S.libro, { horizonte: st.horizonte, base: st.base }).anios_disponibles;
+    fa.hidden = !disp.length;
+    fa.innerHTML = `<span class="lbl">${st.base === 'mismo' ? '¿De qué años?' : 'Sumar también los mismos meses de…'}</span><div class="prev-anios">${disp.map((y) => `<button type="button" data-anio="${y}" class="${st.incluir.includes(y) ? 'on' : ''}" aria-pressed="${st.incluir.includes(y)}">${y}</button>`).join('')}</div>
+      <div class="hint">${st.base === 'mismo' ? (st.incluir.length ? 'Solo cuentan esos años.' : 'Sin marcar ninguno, miro los 3 últimos.') : (st.incluir.length ? 'Se suman a la base: todo entra en la misma media.' : 'Opcional. Toca uno o varios años para tener en cuenta cómo fue este mismo mes entonces.')}</div>`;
+    C.$$('[data-anio]', fa).forEach((x) => { x.onclick = () => { const y = Number(x.dataset.anio); st.incluir = st.incluir.includes(y) ? st.incluir.filter((v) => v !== y) : [...st.incluir, y].sort(); save('prevision', st); pintar(true); }; });
+  }
   const bt = C.$('#previa'); if (!bt) return;
   bt.onclick = async () => {
     const ia = C.ia; if (!ia.iaClave()) { ia.configIA(() => { viewCalc(); }); return; }
-    const b = basePrevision(C.S.libro, { horizonte: st.horizonte, base: st.base, anios: st.anios });
+    const b = basePrevision(C.S.libro, { horizonte: st.horizonte, base: st.base, incluir_anios: st.incluir });
     bt.disabled = true; bt.textContent = '✨ Pensando…';
     try {
       const r = await ia.preverGastos(C.S.libro, b, { clave: ia.iaClave(), modelo: ia.iaModelo() });
-      prevIA = { clave: `${st.horizonte}|${st.base}|${st.base === 'mismo' ? st.anios : ''}|${b.hoy}`, res: { ...r, usoTxt: `(${fmt(r.uso.entrada + r.uso.salida, 0)} tokens${ia.costeTxt(ia.iaModelo(), r.uso)})` } };
+      prevIA = { clave: `${st.horizonte}|${st.base}|${st.incluir.join('+')}|${b.hoy}`, res: { ...r, usoTxt: `(${fmt(r.uso.entrada + r.uso.salida, 0)} tokens${ia.costeTxt(ia.iaModelo(), r.uso)})` } };
       pintar(true);
     } catch (e) { bt.disabled = false; bt.textContent = '✨ Reintentar'; C.toast(e.status ? e.message : 'No he podido conectar con la IA.', 4000); }
   };
@@ -226,7 +236,7 @@ export function viewCalc() {
   const pintar = (soloRes) => {
     const { form, res } = FN[k](st);
     if (!soloRes) {
-      C.view().innerHTML = `<div class="seg scroll">${CALCS.map(([id, l]) => `<button data-calc="${id}" class="${id === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      C.view().innerHTML = `<div class="calc-tabs">${CALCS.map(([id, l, c]) => `<button data-calc="${id}" class="${id === k ? 'on' : ''}" aria-label="${l}"><span class="largo">${l}</span><span class="corto">${c}</span></button>`).join('')}</div>
         <div class="calc"><div class="card" id="cform">${form}<button class="btn sm" id="creset" type="button">Vaciar</button></div><div class="card" id="cres">${res}</div></div>`;
       C.$$('[data-calc]').forEach((b) => { b.onclick = () => { C.S.calc = b.dataset.calc; save('_tab', C.S.calc); viewCalc(); scrollTo(0, 0); }; });
       C.$('#creset').onclick = () => { save(k, {}); viewCalc(); };

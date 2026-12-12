@@ -796,3 +796,16 @@ body.ia-full .topbar, body.ia-full #nav, body.ia-full #prueba-bar, body.ia-full 
 #iafull .ia-chat > * { flex: 0 0 auto; }
 #iafull .ia-chat .ia-vacio { margin: auto 0; }
 .oyendo { animation: fade .8s ease infinite alternate; }
+
+/* calculadoras: las seis pestañas a la vista (en el móvil, dos filas de tres con nombre corto) y sin desbordar a lo ancho */
+.calc-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.calc-tabs button { border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 10px; padding: 9px 4px; font: inherit; font-size: 13px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.calc-tabs button.on { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.calc-tabs .largo { display: none; }
+@media (min-width: 760px) { .calc-tabs { grid-template-columns: repeat(6, minmax(0, 1fr)); } .calc-tabs .largo { display: inline; } .calc-tabs .corto { display: none; } }
+@media (max-width: 899px) { .calc { grid-template-columns: minmax(0, 1fr); } } .calc > .card { min-width: 0; }
+.calc .tablewrap { overflow-x: auto; max-width: 100%; }
+.prev-anios { display: flex; flex-wrap: wrap; gap: 6px; }
+.prev-anios button { border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 999px; padding: 7px 14px; font: inherit; font-size: 13.5px; cursor: pointer; }
+.prev-anios button.on { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }
+@media (max-width: 599px) { .prev-t { width: 100%; table-layout: auto; } .prev-t th { white-space: normal; line-height: 1.2; vertical-align: bottom; font-size: 11.5px; } .prev-t td, .prev-t th { padding-left: 6px; padding-right: 6px; } .prev-t td:first-child { white-space: normal; overflow-wrap: break-word; } }

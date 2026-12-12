@@ -90,13 +90,15 @@ export function libertadFinanciera(L, { gasto_anual, invertido, mensual = 0, ren
 // horizonte: 'mes' (lo que queda de este mes), '3m' (lo que queda de este mes y los dos siguientes), 'anio' (lo que queda de año).
 // base: '3m' (los 3 últimos meses completos), 'anio' (los meses completos de este año), '12m' (los 12 últimos), 'todo',
 // o 'mismo': cada mes que se prevé se compara con ese mismo mes de los `anios` años anteriores (estacionalidad: diciembre con otros diciembres).
+// incluir_anios: años concretos (uno o varios) cuyos mismos meses se tienen en cuenta. Con las demás bases se SUMAN a los meses de la base
+// (acumulativo: «los 3 últimos meses + diciembre de 2024 y de 2025»); con 'mismo' son los únicos que cuentan (sin lista: los `anios` últimos).
 // Si de un mes no hay ningún año anterior apuntado, para ese mes se usa la media de los 3 últimos meses completos y se avisa.
 export const HORIZONTES = [['mes', 'Lo que queda de este mes'], ['3m', 'Este mes y los dos siguientes'], ['anio', 'Lo que queda de año']];
-export const BASES = [['3m', 'Los 3 últimos meses'], ['anio', 'Este año'], ['12m', 'Los 12 últimos meses'], ['todo', 'Todo lo apuntado'], ['mismo', 'Los mismos meses de otros años']];
-export const ANIOS = [[1, 'El año pasado'], [2, 'Los 2 últimos años'], [3, 'Los 3 últimos años'], [5, 'Los 5 últimos años'], [99, 'Todos los años apuntados']];
-export function basePrevision(L, { horizonte = 'mes', base = '3m', anios = 3, hoy = todayISO() } = {}) {
+export const BASES = [['3m', 'Los 3 últimos meses'], ['anio', 'Este año'], ['12m', 'Los 12 últimos meses'], ['todo', 'Todo lo apuntado'], ['mismo', 'Solo los mismos meses de otros años']];
+export function basePrevision(L, { horizonte = 'mes', base = '3m', anios = 3, incluir_anios = null, hoy = todayISO() } = {}) {
   const mes = ym(hoy); const anio = hoy.slice(0, 4); const primero = L.firstMonth;
   const mismo = base === 'mismo'; const nAnios = Math.max(1, Math.round(Number(anios)) || 3);
+  const lista = [...new Set((Array.isArray(incluir_anios) ? incluir_anios : []).map(Number).filter((y) => y > 1900 && y < Number(anio)))].sort(); const suma = !mismo && lista.length > 0;
   let meses = base === 'anio' ? Array.from({ length: Number(mes.slice(5)) - 1 }, (_, i) => `${anio}-${String(i + 1).padStart(2, '0')}`)
     : Array.from({ length: base === '3m' ? 3 : base === '12m' ? 12 : 240 }, (_, i) => addMonths(mes, -(i + 1))).reverse();
   meses = meses.filter((m) => m >= primero && m < mes);
@@ -107,8 +109,9 @@ export function basePrevision(L, { horizonte = 'mes', base = '3m', anios = 3, ho
   // en 'mismo': por cada mes que se prevé (el actual y los completos que siguen), ese mes en los años anteriores que haya apuntados
   const objetivos = Array.from({ length: completos + 1 }, (_, i) => addMonths(mes, i));
   const refDe = {}; const sinRef = [];
-  if (mismo) { for (const t of objetivos) { refDe[t] = Array.from({ length: Math.min(nAnios, 40) }, (_, k) => addMonths(t, -12 * (k + 1))).filter((m) => m >= primero && m < mes).reverse(); if (!refDe[t].length) sinRef.push(t); }
-    if (sinRef.length) aviso = sinRef.length === objetivos.length ? 'No hay apuntado ningún año anterior para esos meses: uso la media de los 3 últimos meses.' : `De ${sinRef.join(', ')} no hay ningún año anterior apuntado: para ${sinRef.length > 1 ? 'esos meses' : 'ese mes'} uso la media de los 3 últimos meses.`; }
+  if (mismo || suma) { for (const t of objetivos) { refDe[t] = (lista.length ? lista.map((y) => `${y}-${t.slice(5)}`) : Array.from({ length: Math.min(nAnios, 40) }, (_, k) => addMonths(t, -12 * (k + 1)))).filter((m) => m >= primero && m < mes).sort(); if (!refDe[t].length) sinRef.push(t); }
+    if (sinRef.length && suma) aviso = `De ${sinRef.join(', ')} no hay nada apuntado en ${lista.length > 1 ? 'esos años' : 'ese año'}: ${sinRef.length > 1 ? 'esos meses van' : 'ese mes va'} solo con la base.`;
+    else if (sinRef.length) aviso = sinRef.length === objetivos.length ? 'No hay apuntado ningún año anterior para esos meses: uso la media de los 3 últimos meses.' : `De ${sinRef.join(', ')} no hay ningún año anterior apuntado: para ${sinRef.length > 1 ? 'esos meses' : 'ese mes'} uso la media de los 3 últimos meses.`; }
   const refMismo = [...new Set(Object.values(refDe).flat())].sort(); const enRef = new Set([...meses, ...refMismo]);
   const periodoPasado = [addMonths(mes, -12), addMonths(mes, completos - 12)]; // mismos meses, un año antes
   const cats = {}; let impBase = 0;
@@ -126,15 +129,18 @@ export function basePrevision(L, { horizonte = 'mes', base = '3m', anios = 3, ho
   }
   const n = meses.length || 1; const mediaDe = (c, ms) => ms.reduce((t, m) => t + (c.por_mes[m] || 0), 0) / (ms.length || 1);
   const categorias = Object.values(cats).map((c) => {
-    const general = mediaDe(c, meses); const de1 = (t) => (mismo && refDe[t].length ? mediaDe(c, refDe[t]) : general); // lo esperado para un mes concreto
-    const media = mismo ? de1(mes) : general; const siguientes = mismo ? objetivos.slice(1).reduce((t, m) => t + de1(m), 0) : general * completos;
+    const general = mediaDe(c, meses); // lo esperado para un mes concreto: con 'mismo', ese mes en los años elegidos; sumando años, la base más ese mes en esos años, todo a una media
+    const de1 = (t) => (mismo ? (refDe[t].length ? mediaDe(c, refDe[t]) : general) : mediaDe(c, [...new Set([...meses, ...refDe[t]])]));
+    const media = mismo || suma ? de1(mes) : general; const siguientes = mismo || suma ? objetivos.slice(1).reduce((t, m) => t + de1(m), 0) : general * completos;
     // lo que queda de este mes: en los fijos, lo que falta hasta su media (si ya se pagó, nada); en lo demás, la media por los días que quedan
     const restoMes = c.bloque === 'fijos' ? Math.max(0, media - c.gastado_este_mes) : media * fraccion;
     return { codigo: c.codigo, cuenta: c.cuenta, bloque: c.bloque, media_mensual: round2(media), gastado_este_mes: round2(c.gastado_este_mes), por_mes: c.por_mes,
       mismo_periodo_hace_un_anio: round2(c.pasado) || null, previsto_por_media: round2(Math.max(0, restoMes + siguientes)) };
   }).filter((c) => c.media_mensual > 0.5 || c.gastado_este_mes > 0.5).sort((a, b) => b.previsto_por_media - a.previsto_por_media);
   const pv = L.prevision(hoy);
-  return { hoy, horizonte, desde: hoy, hasta, dias_que_quedan_de_mes: diasMes - dia, meses_completos_despues: completos, base, ...(mismo ? { anios: nAnios, referencia_por_mes: refDe } : {}), meses_de_referencia: mismo && refMismo.length ? (sinRef.length ? [...new Set([...refMismo, ...meses])].sort() : refMismo) : meses, ...(aviso ? { aviso } : {}),
+  return { hoy, horizonte, desde: hoy, hasta, dias_que_quedan_de_mes: diasMes - dia, meses_completos_despues: completos, base, ...(mismo && !lista.length ? { anios: nAnios } : {}), ...(lista.length ? { anios_incluidos: lista } : {}), ...(mismo || suma ? { referencia_por_mes: refDe } : {}),
+    anios_disponibles: Array.from({ length: Math.max(0, Number(anio) - Number(primero.slice(0, 4))) }, (_, i) => Number(anio) - 1 - i),
+    meses_de_referencia: suma ? [...new Set([...meses, ...refMismo])].sort() : mismo && refMismo.length ? (sinRef.length ? [...new Set([...refMismo, ...meses])].sort() : refMismo) : meses, ...(aviso ? { aviso } : {}),
     categorias, total_previsto_por_media: round2(categorias.reduce((t, c) => t + c.previsto_por_media, 0)), imprevistos_media_mensual: round2(impBase / ((mismo && refMismo.length ? refMismo.length : n) || 1)),
     pagos_automaticos_que_faltan_este_mes: pv ? pv.items.filter((i) => i.v < 0).map((i) => ({ que: i.label, importe: -i.v })) : [] };
 }

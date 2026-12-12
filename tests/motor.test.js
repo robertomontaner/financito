@@ -296,6 +296,11 @@ test('previsión: base «los mismos meses de otros años», con los años que se
   // dos meses más: enero se mira con los eneros de 2024 a 2026 (solo hubo gasto en 2025: 90 / 3 = 30); febrero igual, sin gasto
   const largo = basePrevision(L, { horizonte: '3m', base: 'mismo', anios: 3, hoy }); const l3 = largo.categorias.find((c) => c.codigo === '603');
   assert.equal(l3.previsto_por_media, round2(300 * queda + 30 + 0)); assert.deepEqual(largo.referencia_por_mes['2027-01'], ['2024-01', '2025-01', '2026-01']); assert.ok(!largo.aviso);
+  // acumulativo: la base de siempre (sep, oct y nov de 2026, sin regalos) más diciembre de los años que se marquen, todo a una media
+  const suma = basePrevision(L, { horizonte: 'mes', base: '3m', incluir_anios: [2024, 2025], hoy }); const s3 = suma.categorias.find((c) => c.codigo === '603');
+  assert.deepEqual(suma.meses_de_referencia, ['2024-12', '2025-12', '2026-09', '2026-10', '2026-11']); assert.equal(s3.media_mensual, 100, '(300 + 200 + 0 + 0 + 0) / 5');
+  assert.equal(suma.categorias.find((c) => c.codigo === '600').media_mensual, 60, 'el súper: 300 entre 5 meses'); assert.deepEqual(suma.anios_disponibles, [2025, 2024, 2023]);
+  const unoSolo = basePrevision(L, { horizonte: 'mes', base: 'mismo', incluir_anios: [2023], hoy }).categorias.find((c) => c.codigo === '603'); assert.equal(unoSolo.media_mensual, 400, 'solo el año elegido');
   // un libro que empieza hace poco no tiene años anteriores: avisa y usa la media de los 3 últimos meses
   const corto = basePrevision(libro({ diario: d.slice(4) }), { horizonte: 'mes', base: 'mismo', anios: 3, hoy });
   assert.match(corto.aviso, /ningún año anterior/); assert.equal(corto.categorias.find((c) => c.codigo === '600').previsto_por_media, round2(100 * queda));
