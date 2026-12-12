@@ -3,6 +3,7 @@
 // guardada en su hoja privada (Config `ia_clave`), nunca en el repositorio.
 // La IA no hace cuentas con datos en bruto: pide lo que necesita con «herramientas» y Financito lo calcula (funciones puras de abajo).
 import { round2, num, todayISO, ym, kindOf, esAj, AJ_REV, truthy } from './model.js';
+import { puedoPermitirmelo, antiImpulso, amortizarHipoteca, interesCompuesto, libertadFinanciera, basePrevision } from './calcpuro.js';
 
 let C = null;
 export function initIA(ctx) { C = ctx; }
@@ -121,6 +122,22 @@ export const HERRAMIENTAS = [
     input_schema: { type: 'object', properties: { fecha: { type: 'string', description: 'AAAA-MM-DD' } } } },
   { name: 'situacion', fn: situacion, description: 'Foto de hoy: cómo va el mes en curso, límites por categoría y sobres, previsión de caja a fin de mes, medias de los últimos meses (ahorro, colchón, tasa de ahorro) y patrimonio. Úsala para «¿me lo puedo permitir?» y para explicar el mes.',
     input_schema: { type: 'object', properties: {} } },
+  // --- calculadoras (js/calcpuro.js): las mismas cuentas que la sección Calculadoras ---
+  { name: 'puedo_permitirmelo', fn: (L, i) => puedoPermitirmelo(L, i), description: 'Calculadora «¿me lo puedo permitir?»: qué pasa este mes si compra algo de ese importe (límite de la categoría, ahorro del mes, colchón, a cuántos días de ahorro equivale). Úsala siempre que pregunte si puede comprar o permitirse algo.',
+    input_schema: { type: 'object', required: ['importe'], properties: { importe: { type: 'number' }, categoria: { type: 'string', description: 'nombre o código de la categoría de gasto' }, imprevisto: { type: 'boolean', description: 'true si lo contaría como imprevisto' } } } },
+  { name: 'filtro_anti_impulso', fn: (L, i) => antiImpulso(L, i), description: 'Calculadora anti-compra impulsiva: puntúa de 0 a 100 si una compra es razonada o un impulso. Necesita el precio y mejora con las respuestas del usuario; lo que no sepas, pregúntaselo antes (en una sola tanda) o déjalo sin poner.',
+    input_schema: { type: 'object', required: ['precio'], properties: { precio: { type: 'number' }, tipo: { type: 'string', enum: ['necesidad', 'mejora', 'capricho'] }, extras: { type: 'number', description: 'costes extra en €' }, reventa: { type: 'number' },
+      usos_mes: { type: 'number' }, anios: { type: 'number', description: 'años que espera conservarlo' }, usos_2_semanas: { type: 'number' }, frec: { type: 'integer', description: '1-5: cuánto usó cosas parecidas' }, necesidad: { type: 'integer', description: '1-5' }, satisf: { type: 'integer', description: '1-5' },
+      dias_esperando: { type: 'number', description: 'días que lleva queriéndolo' }, minutos_comparando: { type: 'number' }, buscabas: { type: 'boolean' }, presion: { type: 'boolean', description: 'hay oferta con prisa' }, sin_precio_tachado: { type: 'boolean', description: 'lo compraría igual sin ver el «antes costaba»' },
+      prefiere: { type: 'string', enum: ['producto', 'dinero'] }, sustituye: { type: 'boolean', description: 'sustituye algo que ya tiene y funciona' }, sitio: { type: 'boolean' }, cabe_presupuesto: { type: 'boolean' }, extras_asumibles: { type: 'boolean' } } } },
+  { name: 'amortizar_hipoteca', fn: (L, i) => amortizarHipoteca(i), description: 'Calculadora de hipoteca: cuota e intereses que quedan y, si amortiza un importe, qué ahorra bajando cuota o plazo, frente a invertirlo. Pide al usuario el capital pendiente, el interés y los años si no los ha dicho.',
+    input_schema: { type: 'object', required: ['capital', 'interes', 'anios'], properties: { capital: { type: 'number' }, interes: { type: 'number', description: '% anual' }, anios: { type: 'number' }, extra: { type: 'number', description: 'lo que amortizaría' }, comision: { type: 'number', description: '%' }, rentabilidad: { type: 'number', description: '% anual supuesto si lo invirtiera' } } } },
+  { name: 'interes_compuesto', fn: (L, i) => interesCompuesto(i), description: 'Calculadora de interés compuesto: cuánto tendrá en N años con lo invertido hoy y una aportación mensual.',
+    input_schema: { type: 'object', required: ['anios'], properties: { inicial: { type: 'number' }, mensual: { type: 'number' }, rentabilidad: { type: 'number', description: '% anual' }, anios: { type: 'number' }, inflacion: { type: 'number', description: '% anual' } } } },
+  { name: 'libertad_financiera', fn: (L, i) => libertadFinanciera(L, i), description: 'Calculadora de libertad financiera (regla del 4 %): cuánto necesita invertido para vivir de ello y cuántos años le faltan. Sin datos, usa su gasto medio y lo que tiene invertido.',
+    input_schema: { type: 'object', properties: { gasto_anual: { type: 'number' }, invertido: { type: 'number' }, mensual: { type: 'number', description: 'lo que invierte al mes' }, rentabilidad_real: { type: 'number', description: '% anual por encima de la inflación' }, retirada: { type: 'number', description: '% anual' } } } },
+  { name: 'base_prevision_gastos', fn: (L, i) => basePrevision(L, i), description: 'Datos para prever los gastos que faltan: por categoría, lo gastado en los meses de referencia, lo que lleva este mes y una previsión sencilla por su media. horizonte: mes | 3m | anio. base: 3m | anio | 12m | todo.',
+    input_schema: { type: 'object', properties: { horizonte: { type: 'string', enum: ['mes', '3m', 'anio'] }, base: { type: 'string', enum: ['3m', 'anio', '12m', 'todo'] } } } },
 ];
 export function ejecutar(L, nombre, input) {
   const h = HERRAMIENTAS.find((x) => x.name === nombre);
@@ -139,6 +156,8 @@ REGLAS
 - Calcula tú las fechas de «este trimestre», «últimos 50 días», etc. a partir de hoy. Para comparar periodos, llama a «totales» una vez por periodo. Si un periodo está sin terminar, dilo y compara con cuidado (mismo tramo o media diaria).
 - Respuesta corta: primero la conclusión con su cifra, luego 2-5 datos que la sostienen. Importes en euros con formato español (1.234,56 €). Sin tablas; listas breves si ayudan. Di de qué fechas son los datos.
 - Cuando opines («¿cuánto debería…?», «¿me lo puedo permitir?»), separa los hechos de tu opinión, da dos o tres perspectivas (sobre o límite de esa categoría, ahorro del mes y medio, colchón, a cuántos días de ahorro equivale) y deja la decisión al usuario. No sermonees.
+- Tienes las calculadoras de Financito como herramientas. Para «¿me lo puedo permitir?» usa siempre «puedo_permitirmelo». Si además es un capricho o una compra dudosa, puedes pasarla por «filtro_anti_impulso»: antes hazle al usuario, en un solo mensaje y numeradas, las 3 a 5 preguntas que más pesan (cuánto lo necesita de 1 a 5, cuántos días lleva queriéndolo, cuántas veces al mes lo usaría, si hay oferta con prisa, si ya lo estaba buscando) y espera su respuesta. Una sola tanda de preguntas: con lo que conteste, calcula y responde. Si el usuario no quiere preguntas, calcula con lo que haya.
+- Para hipoteca, interés compuesto y libertad financiera, pide solo los datos imprescindibles que falten y usa la calculadora; no hagas esas cuentas a mano.
 - No eres asesor financiero ni fiscal: no recomiendes productos de inversión concretos.
 
 CÓMO ESTÁN LOS DATOS
@@ -243,6 +262,21 @@ Si no lo ves claro, no lo incluyas: mejor sin propuesta que una mala. motivo: mu
   return { propuestas: out, uso };
 }
 
+// Previsión de gastos con IA: parte de la base calculada por Financito (basePrevision) y devuelve, por categoría, lo que cree que falta por gastar y por qué.
+export async function preverGastos(L, base, { clave, modelo, fetchFn } = {}) {
+  const TXT = { mes: 'lo que queda de este mes', '3m': 'lo que queda de este mes y los dos meses siguientes', anio: 'lo que queda de año' };
+  const system = `Eres analista de las finanzas personales de un usuario en España. Con los datos que te da su app, prevé cuánto le falta por gastar en cada categoría en ${TXT[base.horizonte]} (del ${base.desde} al ${base.hasta}).
+Datos: por categoría, lo gastado cada mes de referencia, la media mensual, lo que lleva gastado este mes, lo del mismo periodo hace un año si existe y una previsión sencilla «por su media» que te sirve de punto de partida.
+Cómo razonar: los gastos fijos se repiten casi igual (si este mes ya está pagado, no lo cuentes otra vez); en los variables, mira el ritmo de este mes, la tendencia de los últimos meses y la época del año (vacaciones, Navidad, vuelta al cole) si el periodo la incluye; no cuentes imprevistos. Si un dato es escaso o irregular, quédate cerca de la media y dilo.
+Devuelve una cifra en euros por categoría (0 si no espera gasto) con un motivo de menos de 12 palabras, y un comentario final de 2 o 3 frases con lo más importante. Es una estimación: no la presentes como algo seguro.`;
+  const tool = { name: 'prevision', description: 'Previsión de gastos por categoría', input_schema: { type: 'object', required: ['categorias', 'comentario'], properties: { comentario: { type: 'string' },
+    categorias: { type: 'array', items: { type: 'object', required: ['codigo', 'previsto'], properties: { codigo: { type: 'string' }, previsto: { type: 'number' }, motivo: { type: 'string' } } } } } } };
+  const { input, uso } = await ficha({ clave, modelo, system, tool, fetchFn, max_tokens: 2000, texto: JSON.stringify({ ...base, categorias: base.categorias.map(({ codigo, cuenta, bloque, media_mensual, gastado_este_mes, por_mes, mismo_periodo_hace_un_anio, previsto_por_media }) => ({ codigo, cuenta, bloque, media_mensual, gastado_este_mes, por_mes, mismo_periodo_hace_un_anio, previsto_por_media })) }) });
+  const por = Object.fromEntries((input.categorias || []).map((c) => [String(c.codigo), c]));
+  const categorias = base.categorias.map((c) => { const p = por[c.codigo]; const v = p ? num(p.previsto) : NaN; return { ...c, previsto_ia: p && v >= 0 ? round2(v) : null, motivo: p ? String(p.motivo || '').slice(0, 120) : '' }; });
+  return { categorias, total_ia: round2(categorias.reduce((t, c) => t + (c.previsto_ia ?? c.previsto_por_media), 0)), comentario: String(input.comentario || '').slice(0, 600), uso };
+}
+
 export async function preguntar({ L, clave, modelo, mensajes, alUsar, fetchFn = fetch, maxVueltas = 8 }) {
   const uso = { entrada: 0, salida: 0 }; const hist = [...mensajes];
   for (let i = 0; i < maxVueltas; i++) {
@@ -260,7 +294,7 @@ export async function preguntar({ L, clave, modelo, mensajes, alUsar, fetchFn = 
 // 3. Pantalla
 // =====================================================================
 const SUGERENCIAS = ['Explícame cómo va este mes', 'Compara este trimestre con el mismo del año pasado', '¿Cuánto llevo gastado este año y a cuánto sale al mes?', '¿Cómo han sido mis ingresos este año sin contar la nómina?', 'Me quiero comprar algo de 300 €: ¿encaja este mes?'];
-const QUE = { totales: (i) => `sumando del ${i.desde} al ${i.hasta}`, movimientos: (i) => `buscando ${i.texto ? `«${i.texto}»` : i.cuenta || 'movimientos'}`, saldos: () => 'mirando saldos', situacion: () => 'mirando cómo va el mes' };
+const QUE = { puedo_permitirmelo: () => 'calculando si cabe', filtro_anti_impulso: () => 'pasando el filtro anti-impulso', amortizar_hipoteca: () => 'calculando la hipoteca', interes_compuesto: () => 'calculando el interés compuesto', libertad_financiera: () => 'calculando la libertad financiera', base_prevision_gastos: () => 'mirando tus gastos de referencia', totales: (i) => `sumando del ${i.desde} al ${i.hasta}`, movimientos: (i) => `buscando ${i.texto ? `«${i.texto}»` : i.cuenta || 'movimientos'}`, saldos: () => 'mirando saldos', situacion: () => 'mirando cómo va el mes' };
 // texto de la IA → HTML sencillo (negritas, listas y párrafos); todo escapado antes
 const aHtml = (t) => {
   const esc = C.esc; const out = []; let lista = false;

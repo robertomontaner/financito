@@ -3,7 +3,7 @@ import { auth, AuthError, ConflictError, SheetsStore, LocalStore, PruebaStore, O
 import { revisar, NIVEL } from './revision.js';
 import { initCalc, viewCalc } from './calc.js';
 import { initAyuda, viewAyuda } from './ayuda.js';
-import { initIA, viewIA, interpretarApunte, iaClave, iaModelo, configIA, costeTxt } from './ia.js';
+import { initIA, viewIA, interpretarApunte, iaClave, iaModelo, configIA, costeTxt, preverGastos } from './ia.js';
 import {
   Libro, TABLES, CLASES, uid, round2, num, truthy, todayISO, ym, addMonths, eur, fmt, MESES, mesLargo, normDate, cuadroPrestamo, participacion, pad, kindOf, KIND_LABEL, CTA, CTA_DEF, displayGroup, nextCode, lastDay, monthsBetween,
 } from './model.js';
@@ -702,7 +702,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 71; // la misma que CACHE en sw.js
+const VERSION = 72; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
@@ -3026,7 +3026,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSW && !reloaded) { reloaded = true; location.reload(); } });
 }
 
-initCalc({ S, $, $$, esc, view });
+initCalc({ S, $, $$, esc, view, toast, ia: { iaClave, iaModelo, configIA, costeTxt, preverGastos } });
 initAyuda({ S, $, $$, esc, view });
 initIA({ S, $, $$, esc, view, fmt, formModal, setConfig, reload, closeModal, toast });
 initImport({

@@ -1,6 +1,7 @@
 // Calculadoras (ruta #/calc). No guardan nada en la hoja: solo leen tus datos para rellenar valores de partida.
 // Lo que escribes se recuerda en este navegador (localStorage `calc`).
 import { round2, num, todayISO, ym, eur, fmt, kindOf } from './model.js';
+import { basePrevision, HORIZONTES, BASES } from './calcpuro.js';
 
 let C = null;
 export function initCalc(ctx) { C = ctx; }
@@ -11,7 +12,7 @@ const save = (k, v) => { try { const m = mem(); m[k] = v; localStorage.setItem(L
 const dias = (a, b) => Math.round((Date.parse(`${b}T12:00:00`) - Date.parse(`${a}T12:00:00`)) / 864e5);
 const pc = (v, d = 0) => `${fmt(v * 100, d)} %`;
 
-const CALCS = [['permitir', '¿Me lo puedo permitir?'], ['impulso', 'Filtro anti-impulso'], ['hipoteca', 'Amortizar hipoteca'], ['compuesto', 'Interés compuesto'], ['libertad', 'Libertad financiera']];
+const CALCS = [['permitir', '¿Me lo puedo permitir?'], ['impulso', 'Filtro anti-impulso'], ['hipoteca', 'Amortizar hipoteca'], ['compuesto', 'Interés compuesto'], ['libertad', 'Libertad financiera'], ['prevision', 'Previsión de gastos']];
 
 // ---------- piezas de formulario ----------
 const inNum = (k, label, v, hint = '') => `<div class="field"><label class="lbl" for="c_${k}">${label}</label><input type="text" inputmode="decimal" id="c_${k}" data-k="${k}" value="${v === '' || v === undefined || v === null ? '' : String(v).replace('.', ',')}" autocomplete="off">${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
@@ -179,7 +180,45 @@ function libertad(st) {
   return { form, res };
 }
 
-const FN = { permitir, impulso, hipoteca, compuesto, libertad };
+// ---------- 6. Previsión de gastos (con IA) ----------
+// Financito calcula la base (lo gastado por categoría en los meses de referencia y una previsión «por tu media»); la IA, si se le pide, la afina.
+let prevIA = null; // { clave, res } de la última previsión pedida a la IA (no se guarda)
+const BLQ = { fijos: 'Fijos', variables: 'Del día a día', financieros: 'Financieros', imprevistos: 'Imprevistos' };
+function prevision(st) {
+  st.horizonte ??= 'mes'; st.base ??= '3m';
+  const form = `${inSel('horizonte', '¿Qué quieres prever?', st.horizonte, HORIZONTES)}${inSel('base', 'Basándome en…', st.base, BASES)}
+    <p class="small muted" style="margin:0 0 10px">La columna «Por tu media» la calcula Financito. La IA parte de ahí y la ajusta mirando el ritmo de este mes, la tendencia y la época del año. Es una estimación, no un dato.</p>`;
+  const b = basePrevision(C.S.libro, { horizonte: st.horizonte, base: st.base }); const clave = `${st.horizonte}|${st.base}|${b.hoy}`;
+  const ia = prevIA && prevIA.clave === clave ? prevIA.res : null; const cats = ia ? ia.categorias : b.categorias;
+  if (!cats.length) return { form, res: '<p class="muted small">Aún no hay gastos apuntados en esos meses para hacer una previsión.</p>' };
+  const fecha = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+  const grupos = [...new Set(cats.map((c) => c.bloque))];
+  const res = `<div class="kpis ${ia ? 'g2' : ''}">${kpi('Te falta por gastar, por tu media', eur(b.total_previsto_por_media, 0), `del ${fecha(b.desde)} al ${fecha(b.hasta)}`)}${ia ? kpi('Según la IA', eur(ia.total_ia, 0), 'estimación', 'pos') : ''}</div>
+    ${ia && ia.comentario ? `<div class="banner" style="margin-top:10px">✨ ${C.esc(ia.comentario)}</div>` : ''}
+    <div class="tablewrap" style="margin-top:10px"><table class="rep prev-t"><tr><th>Categoría</th><th>Media/mes</th><th>Llevas</th><th>Por tu media</th>${ia ? '<th>IA</th>' : ''}</tr>
+      ${grupos.map((g) => `<tr class="dim"><td colspan="${ia ? 5 : 4}">${BLQ[g] || g}</td></tr>${cats.filter((c) => c.bloque === g).map((c) => `<tr><td>${C.esc(c.cuenta)}${ia && c.motivo ? `<div class="small muted">${C.esc(c.motivo)}</div>` : ''}</td><td class="n">${fmt(c.media_mensual, 0)}</td><td class="n">${fmt(c.gastado_este_mes, 0)}</td><td class="n">${fmt(c.previsto_por_media, 0)}</td>${ia ? `<td class="n"><strong>${c.previsto_ia === null ? '—' : fmt(c.previsto_ia, 0)}</strong></td>` : ''}</tr>`).join('')}`).join('')}
+    </table></div>
+    <button class="btn primary block" id="previa" type="button" style="margin-top:12px">${ia ? '✨ Volver a pedir la previsión' : '✨ Pedir la previsión a la IA'}</button>
+    <p class="small muted" style="margin-top:8px">Meses de referencia: ${b.meses_de_referencia.length ? `${b.meses_de_referencia[0]} a ${b.meses_de_referencia.at(-1)} (${b.meses_de_referencia.length})` : '—'}.${b.aviso ? ` ${C.esc(b.aviso)}` : ''} En los fijos, «por tu media» es lo que falta hasta su media del mes; en lo demás, la media por los días que quedan. Sin imprevistos${b.imprevistos_media_mensual > 0 ? ` (de media, ${eur(b.imprevistos_media_mensual, 0)} al mes)` : ''}.${ia ? ` ${ia.usoTxt}` : ''}</p>`;
+  return { form, res, clave, base: b };
+}
+// botón de la IA: se enlaza cada vez que se pinta el resultado
+function bindPrevision(st, pintar) {
+  const bt = C.$('#previa'); if (!bt) return;
+  bt.onclick = async () => {
+    const ia = C.ia; if (!ia.iaClave()) { ia.configIA(() => { viewCalc(); }); return; }
+    const b = basePrevision(C.S.libro, { horizonte: st.horizonte, base: st.base });
+    bt.disabled = true; bt.textContent = '✨ Pensando…';
+    try {
+      const r = await ia.preverGastos(C.S.libro, b, { clave: ia.iaClave(), modelo: ia.iaModelo() });
+      prevIA = { clave: `${st.horizonte}|${st.base}|${b.hoy}`, res: { ...r, usoTxt: `(${fmt(r.uso.entrada + r.uso.salida, 0)} tokens${ia.costeTxt(ia.iaModelo(), r.uso)})` } };
+      pintar(true);
+    } catch (e) { bt.disabled = false; bt.textContent = '✨ Reintentar'; C.toast(e.status ? e.message : 'No he podido conectar con la IA.', 4000); }
+  };
+}
+
+const FN = { permitir, impulso, hipoteca, compuesto, libertad, prevision };
+const BIND = { prevision: bindPrevision };
 
 export function viewCalc() {
   const m = mem(); C.S.calc ??= m._tab || 'permitir'; const k = C.S.calc; const st = m[k] || {};
@@ -192,6 +231,7 @@ export function viewCalc() {
       C.$('#creset').onclick = () => { save(k, {}); viewCalc(); };
       C.$$('#cform [data-k]').forEach((x) => { const h = () => { st[x.dataset.k] = x.value; save(k, st); pintar(true); }; x.addEventListener('input', h); x.addEventListener('change', h); });
     } else C.$('#cres').innerHTML = res;
+    BIND[k]?.(st, pintar);
   };
   pintar(false);
 }

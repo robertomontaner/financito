@@ -767,3 +767,4 @@ p .tip-i { margin: 0 2px; cursor: default; }
 .ay-flujo span.p { background: var(--accent-soft); color: var(--accent); border-color: transparent; font-weight: 600; }
 .ay-flujo i { font-style: normal; color: var(--muted); }
 .ay-flujo div { display: grid; gap: 4px; }
+.prev-t td .small { font-weight: 400; white-space: normal; }

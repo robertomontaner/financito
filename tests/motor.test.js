@@ -243,3 +243,35 @@ test('asistente con OpenAI: reasoning_effort «none» para poder usar herramient
   const ls = [{ id: 'gpt-6-luna-healthcare' }, { id: 'gpt-6-sol' }, { id: 'gpt-6-luna' }]; assert.equal(modeloPorDefecto(ls, 'openai'), 'gpt-6-luna');
   assert.equal(modeloPorDefecto([{ id: 'gpt-6-luna-healthcare' }], 'openai'), 'gpt-6-luna-healthcare');
 });
+
+import { puedoPermitirmelo, antiImpulso, amortizarHipoteca, interesCompuesto, libertadFinanciera, basePrevision } from '../js/calcpuro.js';
+import { preverGastos, HERRAMIENTAS, ejecutar } from '../js/ia.js';
+test('calculadoras como funciones: mismas cuentas que la sección Calculadoras', () => {
+  const L = libro({ diario: base() });
+  const p = puedoPermitirmelo(L, { importe: 300, categoria: 'super' }, '2026-01-31'); const real = L.realMes('2026-01');
+  assert.equal(p.categoria, 'Súper y casa'); assert.equal(p.ahorro_del_mes.antes, round2(real.ing - real.gas)); assert.equal(p.ahorro_del_mes.despues, round2(real.ing - real.gas - 300));
+  assert.ok(puedoPermitirmelo(L, {}).error);
+  const h = amortizarHipoteca({ capital: 100000, interes: 3, anios: 25, extra: 10000 }); assert.equal(h.cuota_mensual, 474.21); assert.ok(h.si_amortiza.bajando_plazo.ahorro_intereses > h.si_amortiza.bajando_cuota.ahorro_intereses);
+  const a = antiImpulso(L, { precio: 200, dias_esperando: 0 }); const b = antiImpulso(L, { precio: 200, dias_esperando: 20, necesidad: 5, buscabas: true });
+  assert.equal(a.espera_recomendada_dias, 14); assert.ok(b.puntuacion_sobre_100 > a.puntuacion_sobre_100); assert.ok(b.indice_impulso_sobre_5 < a.indice_impulso_sobre_5);
+  assert.equal(interesCompuesto({ inicial: 1000, anios: 1, rentabilidad: 10 }).valor_final, 1100);
+  assert.equal(libertadFinanciera(L, { gasto_anual: 20000, invertido: 600000 }).anios_que_faltan, 0);
+  // el asistente las tiene como herramientas
+  for (const n of ['puedo_permitirmelo', 'filtro_anti_impulso', 'amortizar_hipoteca', 'interes_compuesto', 'libertad_financiera', 'base_prevision_gastos']) assert.ok(HERRAMIENTAS.some((t) => t.name === n), n);
+  assert.equal(ejecutar(L, 'amortizar_hipoteca', { capital: 100000, interes: 3, anios: 25 }).cuota_mensual, 474.21);
+});
+
+test('previsión de gastos: base por categoría y ajuste de la IA', async () => {
+  const L = libro({ diario: [...base(), mov('2026-02-03', 'Súper', '600', '5721', 120)] });
+  const b = basePrevision(L, { horizonte: '3m', base: '3m', hoy: '2026-02-10' });
+  assert.deepEqual(b.meses_de_referencia, ['2026-01']); assert.equal(b.hasta, '2026-04-30'); assert.equal(b.meses_completos_despues, 2);
+  const sup = b.categorias.find((c) => c.codigo === '600'); const mama = b.categorias.find((c) => c.codigo === '620');
+  assert.equal(sup.media_mensual, 300); assert.ok(sup.gastado_este_mes >= 120); assert.equal(sup.previsto_por_media, round2(300 * 18 / 28 + 600), 'variable: media por los días que quedan + meses completos');
+  assert.equal(mama.previsto_por_media, round2(Math.max(0, 250 - mama.gastado_este_mes) + 500), 'fijo: lo que falta hasta su media + meses completos');
+  assert.equal(b.total_previsto_por_media, round2(b.categorias.reduce((t, c) => t + c.previsto_por_media, 0)));
+  assert.ok(!b.categorias.some((c) => c.bloque === 'imprevistos')); assert.equal(basePrevision(L, { horizonte: 'mes', base: '3m', hoy: '2026-02-10' }).meses_completos_despues, 0);
+  assert.equal(basePrevision(L, { horizonte: 'anio', base: 'anio', hoy: '2026-02-10' }).hasta, '2026-12-31');
+  const r = await preverGastos(L, b, { clave: 'sk-ant-k', modelo: 'm', fetchFn: fichaFalsa({ comentario: 'Todo normal.', categorias: [{ codigo: '600', previsto: 700, motivo: 'vas algo por debajo' }, { codigo: '999', previsto: 5 }, { codigo: '620', previsto: -3 }] }) });
+  assert.equal(r.categorias.find((c) => c.codigo === '600').previsto_ia, 700); assert.equal(r.categorias.find((c) => c.codigo === '620').previsto_ia, null, 'una cifra imposible no se usa');
+  assert.equal(r.total_ia, round2(700 + r.categorias.filter((c) => c.codigo !== '600').reduce((t, c) => t + c.previsto_por_media, 0))); assert.equal(r.comentario, 'Todo normal.');
+});
