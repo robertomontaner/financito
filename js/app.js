@@ -696,7 +696,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 64; // la misma que CACHE en sw.js
+const VERSION = 65; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
@@ -1421,7 +1421,7 @@ function mayorCuenta(code) {
   let saldo = ini; const d = rows.filter((r) => r.debe === code); const h = rows.filter((r) => r.haber === code);
   const sd = round2(d.reduce((s, r) => s + r.importe, 0)); const sh = round2(h.reduce((s, r) => s + r.importe, 0));
   const fin = round2(ini + (dn ? sd - sh : sh - sd));
-  const tLine = (r) => `<div class="t-line tap" data-id="${esc(r.id)}"><span class="t-date">${esc(shortDate(r.fecha))}</span><span class="t-desc">${esc(r.concepto || '')}</span><span class="t-amt">${fmt(r.importe)}</span>${tipBtn(r)}</div>`;
+  const tLine = (r) => `<div class="t-line tap" data-id="${esc(r.id)}"><span class="t-date">${esc(shortDate(r.fecha))}</span><span class="t-desc">${esc(r.concepto || '')}<small class="t-contra">${r.debe === code ? 'a' : 'de'} ${esc(L.nombre(r.debe === code ? r.haber : r.debe))}</small></span><span class="t-amt">${fmt(r.importe)}</span>${tipBtn(r)}</div>`;
   const area = AREA[k] || 'Balance';
   // T clásica: enfrente de cada columna, la otra mitad de esos movimientos (qué cuentas se movieron al otro lado), sumada por cuenta
   const enfrente = (list, lado) => { const por = {}; for (const r of list) { const o = lado === 'h' ? r.haber : r.debe; por[o] = round2((por[o] || 0) + r.importe); }

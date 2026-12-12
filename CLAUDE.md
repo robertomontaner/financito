@@ -64,7 +64,7 @@ Las líneas son aproximadas. Busca por el nombre de la función.
     - Alternativa: «Cuentas en T», con las cuentas agrupadas por tipo; al tocar un apunte se iluminan sus dos mitades.
   - `mayorCuenta(code)`, el mayor de una cuenta:
     - Vista por defecto «Con su pareja»: cada movimiento con la cuenta del debe y la del haber, con la cuenta propia resaltada. Es lo que el usuario quería.
-    - Alternativa: «T clásica». Debajo de la T, «La otra mitad de estos movimientos, por cuenta» (`enfrente`): las contrapartidas sumadas por cuenta, cada una en su lado (pedido del usuario: ver de dónde resta).
+    - Alternativa: «T clásica». Cada línea lleva su contrapartida («a Revolut Ana» / «de Nómina», `.t-contra`; el usuario no quiere un mayor sin contrapartidas). Debajo de la T, «La otra mitad de estos movimientos, por cuenta» (`enfrente`): las contrapartidas sumadas por cuenta, cada una en su lado (pedido del usuario: ver de dónde resta).
     - Debajo, tabla con saldo acumulado.
   - `asientoTip` y `bindTips`: tooltip ⓘ con el asiento completo, marcando Balance o PyG y el sentido (`AREA`, `MOVE`).
   - `infPyG`: bloques fijos, variables, imprevistos y financieros, más la fila «Ahorro sin imprevistos». Debajo, «Qué has hecho con tu ahorro» (`aplicacionHtml`, con `Libro.aplicacion(from, to)`): el resultado repartido en inversiones, fondo, bancos, bienes, deudas y sin banco. Cuadra siempre con ingresos − gastos; si el resultado es negativo, la línea de bancos sale en negativo (sale de ahorros anteriores).
