@@ -100,7 +100,7 @@ export const GUIAS = [
     <li><strong>Dos dispositivos</strong>: si cambias algo en uno mientras el otro está abierto, Financito avisa en vez de pisarlo.</li></ul>` },
   { id: 'calc', e: '🧮', t: 'Calculadoras', html: `
     <p>En Inicio → <a href="#/calc">Calculadoras</a>: ¿me lo puedo permitir?, filtro anti-compra impulsiva, amortizar hipoteca o invertir, interés compuesto, libertad financiera y previsión de gastos. Parten de tus datos, pero no escriben nada en tu hoja.</p>
-    <p><strong>Previsión de gastos:</strong> eliges qué prever (lo que queda de mes, este mes y los dos siguientes, o lo que queda de año) y en qué basarte (los 3 últimos meses, este año, los 12 últimos o todo). Financito te da lo que falta por gastar en cada categoría «por tu media»; con la IA activada, un botón le pide que lo afine mirando el ritmo del mes, la tendencia y la época del año. Es una estimación.</p>` },
+    <p><strong>Previsión de gastos:</strong> eliges qué prever (lo que queda de mes, este mes y los dos siguientes, o lo que queda de año) y en qué basarte (los 3 últimos meses, este año, los 12 últimos, todo, o «los mismos meses de otros años»: diciembre se compara con otros diciembres, y eliges cuántos años mirar). Financito te da lo que falta por gastar en cada categoría «por tu media»; con la IA activada, un botón le pide que lo afine mirando el ritmo del mes, la tendencia y la época del año. Es una estimación.</p>` },
 ];
 
 const norm = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
