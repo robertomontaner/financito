@@ -14,7 +14,8 @@ const LS_MODELOS = 'ia_modelos';
 // Precios orientativos en dólares por millón de tokens [entrada, salida], por familia (vistos en 12/2026; el precio bueno está en la consola de la API)
 const PRECIOS = { haiku: [0.10, 0.50], sonnet: [2, 10], luna: [0.10, 0.50] };
 export function costeAprox(modelo, uso) { const p = Object.entries(PRECIOS).find(([k]) => String(modelo).includes(k))?.[1]; return p ? (uso.entrada * p[0] + uso.salida * p[1]) / 1e6 : null; }
-const costeTxt = (modelo, uso) => { const c = costeAprox(modelo, uso); return c === null ? '' : ` · unos ${(c * 100).toLocaleString('es-ES', { maximumFractionDigits: c * 100 < 0.1 ? 3 : 2 })} céntimos de dólar`; };
+// en dólares, como lo enseña el panel de uso del proveedor, para poder comparar (antes iba en céntimos y se leía mal)
+const costeTxt = (modelo, uso) => { const c = costeAprox(modelo, uso); return c === null ? '' : ` · unos ${c.toLocaleString('es-ES', { minimumFractionDigits: c < 0.01 ? 4 : 2, maximumFractionDigits: c < 0.01 ? 4 : 2 })} $`; };
 const cabeceras = (clave) => (proveedor(clave) === 'openai' ? { 'content-type': 'application/json', authorization: `Bearer ${clave}` }
   : { 'content-type': 'application/json', 'x-api-key': clave, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' });
 const errorApi = (status, msg, modelo) => Object.assign(new Error(status === 401 ? 'La clave de la API no es válida.' : /insufficient_quota|credit|billing/i.test(msg) ? 'Tu cuenta de la API no tiene saldo.' : status === 429 ? 'Has llegado al límite de uso de tu clave. Prueba en un rato.' : status === 404 && modelo ? `El modelo «${modelo}» no existe para tu clave. Cámbialo en los ajustes del asistente.` : `La API ha respondido: ${msg}`), { status });

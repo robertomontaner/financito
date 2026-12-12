@@ -702,7 +702,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 70; // la misma que CACHE en sw.js
+const VERSION = 71; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {

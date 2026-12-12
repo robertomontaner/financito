@@ -87,7 +87,7 @@ export const GUIAS = [
     <p><strong>Lo que conviene saber:</strong></p>
     <ul><li>La clave se guarda en tu hoja privada de Google, no en la app. No sale en las copias que descargas.</li>
     <li>Tu pregunta y los datos necesarios para responderla se envían al proveedor de tu clave (Anthropic u OpenAI).</li>
-    <li>Coste orientativo con el modelo barato: un apunte, una centésima de céntimo; una pregunta, décimas de céntimo. Cada vez te dice los tokens usados.</li>
+    <li>Coste orientativo con el modelo barato: un apunte, unos 0,0001 $; una pregunta, entre 0,0005 $ y 0,002 $. Con 1 $ hay para unas mil preguntas o diez mil apuntes. Cada vez te dice los tokens usados y el coste aproximado en dólares, como el panel de tu proveedor.</li>
     <li>Puede equivocarse al interpretar; por eso nunca guarda nada sola. No es un asesor financiero.</li></ul>` },
   { id: 'seguridad', e: '🛟', t: 'Copias, modo pruebas y sin conexión', html: `
     <ul><li><strong>Dónde están tus datos</strong>: en una hoja de Google Sheets tuya y privada. Financito no tiene servidor propio.</li>
