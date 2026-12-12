@@ -839,3 +839,9 @@ body.ia-full .topbar, body.ia-full #nav, body.ia-full #prueba-bar, body.ia-full 
 .ap-extras details[open] summary { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .ap-save { position: sticky; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 6px); z-index: 5; padding: 10px 0 2px; background: linear-gradient(to bottom, transparent, var(--bg) 35%); }
 .ap-save .btn { box-shadow: 0 4px 14px rgba(0, 0, 0, .12); }
+/* en el iPhone el campo de fecha tiene un ancho mínimo propio y se salía de su columna (se montaba sobre «Imprevisto») */
+#apunte .ap-two > .field, #apunte .ap-top > .field, #apunte .two > .field { min-width: 0; }
+#apunte input[type=date] { -webkit-appearance: none; appearance: none; display: block; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; text-align: left; padding-left: 10px; padding-right: 8px; font-size: 15px; }
+#apunte input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+#apunte .two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+#apunte .check { min-width: 0; gap: 8px; white-space: nowrap; overflow: hidden; }

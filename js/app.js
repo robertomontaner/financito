@@ -712,7 +712,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 85; // la misma que CACHE en sw.js
+const VERSION = 86; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
@@ -870,9 +870,8 @@ function viewApuntar() {
     if (!gastosCorr.length) gastosCorr.push(...L.cuentas.filter((c) => c.tipo === 'gasto' && c.activa !== 0).slice(0, 6));
     const defCat = last('debe', gastosCorr[0]?.codigo || '');
     body = `${importe}${concepto('Lidl, gasolina, cena…')}
-      <div class="quick" id="quick" style="margin-top:0">${gastosCorr.map((c) => `<button type="button" data-v="${esc(c.codigo)}" class="${c.codigo === defCat ? 'on' : ''}">${esc(c.nombre)}</button>`).join('')}</div>
       ${dos(sel('debe', 'Categoría', isGasto, defCat, 'gasto'), sel('haber', 'Pagado con', isMoney, last('haber', firstTes)))}
-      <div class="two">${fecha}<div class="field"><label class="lbl">&nbsp;</label><label class="check"><input type="checkbox" name="imprevisto"> Imprevisto</label></div></div>
+      <div class="ap-two">${fecha}<div class="field"><label class="lbl">&nbsp;</label><label class="check"><input type="checkbox" name="imprevisto"> Imprevisto</label></div></div>
       ${extras(`<details id="compbox"><summary>🤝 Compartir</summary><p class="small muted" style="margin:8px 0 0">Te devolverán una parte.</p>
         <div class="row" style="gap:8px;margin-top:8px;align-items:flex-end"><div class="field grow" style="margin:0"><label class="lbl" for="f_dev">Me devolverán €</label><input type="text" inputmode="decimal" id="f_dev" name="devuelven" placeholder="0,00" autocomplete="off"></div><button type="button" class="btn sm" id="devmitad">La mitad</button></div>
         <div class="hint" id="devhint">Como gasto cuenta solo tu parte. El resto queda en «Te deben» hasta que te lo devuelvan.</div></details>`,
