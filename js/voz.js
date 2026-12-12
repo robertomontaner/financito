@@ -20,7 +20,9 @@ export function dictar({ mic, campo, alTerminar, toast }) {
   const rec = new R(); rec.lang = 'es-ES'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
   const antes = campo.value ? campo.value.trimEnd() + ' ' : ''; let dicho = ''; let fallo = '';
   const fin = () => { if (activo === rec) activo = null; if (mic.isConnected) { mic.textContent = '🎤'; mic.classList.remove('oyendo'); } };
-  rec.onstart = () => { mic.textContent = '🔴'; mic.classList.add('oyendo'); };
+  const t0 = Date.now(); const visto = []; // rastro para diagnosticar: qué fases llegó a dar el navegador y cuánto duró
+  rec.onstart = () => { visto.push('inicio'); mic.textContent = '🔴'; mic.classList.add('oyendo'); };
+  rec.onaudiostart = () => visto.push('audio'); rec.onspeechstart = () => visto.push('voz');
   rec.onresult = (ev) => {
     dicho = Array.from(ev.results).map((r) => r[0].transcript).join(' ').replace(/\s+/g, ' ').trim();
     if (campo.isConnected) { campo.value = antes + dicho; campo.dispatchEvent(new Event('input', { bubbles: true })); }
@@ -30,7 +32,8 @@ export function dictar({ mic, campo, alTerminar, toast }) {
     fin();
     if (dicho) { alTerminar?.(antes + dicho); return; }
     if (fallo === 'aborted') return;
-    toast(MOTIVO[fallo] || (fallo ? `El dictado ha fallado (${fallo}). Usa el micrófono del teclado.` : MOTIVO['no-speech']), 6000);
+    const rastro = ` [${fallo || 'sin error'} · ${((Date.now() - t0) / 1000).toFixed(1).replace('.', ',')} s · ${visto.join('>') || 'no arrancó'}]`;
+    toast((MOTIVO[fallo] || (fallo ? `El dictado ha fallado (${fallo}). Usa el micrófono del teclado.` : MOTIVO['no-speech'])) + rastro, 9000);
   };
   activo = rec; mic.textContent = '🔴';
   try { rec.start(); } catch (e) { fin(); toast(`No he podido empezar el dictado (${e.name || e.message}). Usa el micrófono del teclado.`, 6000); }
