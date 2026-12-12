@@ -177,3 +177,29 @@ test('asistente: saldos, situación y conversación con herramientas (API simula
   const res = JSON.parse(vistos[1].messages.at(-1).content[0].content); assert.equal(res.ingresos, iaTotales(L, { desde: '2026-01-01', hasta: '2026-01-31' }).ingresos);
   await assert.rejects(preguntar({ L, clave: 'x', modelo: 'm', mensajes: [], fetchFn: async () => ({ ok: false, status: 401, json: async () => ({ error: { message: 'invalid x-api-key' } }) }) }), /no es válida/);
 });
+
+import { interpretarApunte, proponerCategorias, cargarModelos, modeloPorDefecto, costeAprox } from '../js/ia.js';
+const fichaFalsa = (input, visto) => async (url, opt) => { const b = JSON.parse(opt.body); visto?.push(b); return { ok: true, status: 200, json: async () => ({ usage: { input_tokens: 700, output_tokens: 60 }, content: [{ type: 'tool_use', id: 'x', name: b.tool_choice.name, input }] }) }; };
+
+test('asistente: una frase se convierte en apunte con cuentas que existen (y lo que no existe se deja vacío)', async () => {
+  const L = libro({ diario: base() }); const visto = [];
+  const r = await interpretarApunte(L, 'ayer 23 de cena con mediolanum', { clave: 'k', modelo: 'm', hoy: '2026-01-31', fetchFn: fichaFalsa({ tipo: 'gasto', importe: -23, concepto: 'Cena', fecha: '2026-01-30', categoria: 'no existe', banco: 'Mediolanum' }, visto) });
+  assert.deepEqual({ ...r.apunte }, { tipo: 'gasto', importe: 23, concepto: 'Cena', fecha: '2026-01-30', categoria: '', banco: '5721', destino: '', imprevisto: false });
+  assert.equal(visto[0].tool_choice.name, 'apunte'); assert.match(visto[0].system, /Hoy es sábado 2026-01-31/); assert.match(visto[0].system, /5721 Mediolanum/);
+  const t = await interpretarApunte(L, 'paso 500 a trade', { clave: 'k', modelo: 'm', hoy: '2026-01-31', fetchFn: fichaFalsa({ tipo: 'traspaso', importe: 500, concepto: 'Ahorro', fecha: 'mañana', banco: '5721', destino: '540', categoria: '600' }) });
+  assert.equal(t.apunte.destino, '540'); assert.equal(t.apunte.categoria, ''); assert.equal(t.apunte.fecha, '2026-01-31', 'una fecha rara pasa a hoy');
+});
+
+test('asistente: propuestas del importador solo con cuentas válidas para el signo del movimiento', async () => {
+  const L = libro({ diario: base() });
+  const filas = [{ i: 0, fecha: '2026-01-05', importe: -12, concepto: 'MERCADONA' }, { i: 1, fecha: '2026-01-06', importe: 900, concepto: 'TRANSFERENCIA' }, { i: 2, fecha: '2026-01-07', importe: -5, concepto: 'X' }];
+  const r = await proponerCategorias(L, filas, '5721', { clave: 'k', modelo: 'm', fetchFn: fichaFalsa({ propuestas: [{ i: 0, cuenta: '600', motivo: 'supermercado' }, { i: 1, cuenta: '600', motivo: 'un gasto no vale para un cobro' }, { i: 2, cuenta: '5721' }, { i: 9, cuenta: '600' }] }) });
+  assert.deepEqual(r.propuestas, [{ i: 0, cuenta: '600', motivo: 'supermercado' }]); assert.deepEqual(r.uso, { entrada: 700, salida: 60 });
+});
+
+test('asistente: lista de modelos, Haiku más reciente por defecto y coste aproximado', async () => {
+  const ls = await cargarModelos('k', async () => ({ ok: true, status: 200, json: async () => ({ data: [{ id: 'claude-haiku-4', display_name: 'Haiku 4', created_at: '2025-01-01' }, { id: 'claude-sonnet-9', display_name: 'Sonnet 9', created_at: '2026-11-01' }, { id: 'claude-haiku-9', display_name: 'Haiku 9', created_at: '2026-10-01' }] }) }));
+  assert.deepEqual(ls.map((m) => m.id), ['claude-sonnet-9', 'claude-haiku-9', 'claude-haiku-4']); assert.equal(modeloPorDefecto(ls), 'claude-haiku-9'); assert.equal(modeloPorDefecto([]), 'claude-haiku-5-5');
+  assert.equal(costeAprox('claude-haiku-9', { entrada: 1e6, salida: 1e6 }), 0.6); assert.equal(costeAprox('otro', { entrada: 1, salida: 1 }), null);
+  await assert.rejects(cargarModelos('k', async () => ({ ok: false, status: 401, json: async () => ({}) })), /no es válida/);
+});

@@ -6,7 +6,24 @@ import { round2, num, todayISO, ym, kindOf, esAj, AJ_REV, truthy } from './model
 let C = null;
 export function initIA(ctx) { C = ctx; }
 
-export const IA_MODELOS = [['claude-haiku-5-5', 'Haiku (rápido y barato)'], ['claude-sonnet-5-5', 'Sonnet (más fino, más caro)']];
+const MODELO_BASE = 'claude-haiku-5-5';
+const LS_MODELOS = 'ia_modelos';
+// Precios orientativos en dólares por millón de tokens [entrada, salida], por familia (vistos en 12/2026; el precio bueno está en la consola de la API)
+const PRECIOS = { haiku: [0.10, 0.50], sonnet: [2, 10] };
+export function costeAprox(modelo, uso) { const p = Object.entries(PRECIOS).find(([k]) => String(modelo).includes(k))?.[1]; return p ? (uso.entrada * p[0] + uso.salida * p[1]) / 1e6 : null; }
+const costeTxt = (modelo, uso) => { const c = costeAprox(modelo, uso); return c === null ? '' : ` · unos ${(c * 100).toLocaleString('es-ES', { maximumFractionDigits: c * 100 < 0.1 ? 3 : 2 })} céntimos de dólar`; };
+const cabeceras = (clave) => ({ 'content-type': 'application/json', 'x-api-key': clave, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' });
+// modelos que ofrece la clave del usuario, del más nuevo al más viejo
+export async function cargarModelos(clave, fetchFn = fetch) {
+  const res = await fetchFn('https://api.anthropic.com/v1/models?limit=100', { headers: cabeceras(clave) }); const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(res.status === 401 ? 'La clave de la API no es válida.' : `No he podido cargar los modelos (${data?.error?.message || res.status})`);
+  return (data.data || []).map((m) => ({ id: m.id, nombre: m.display_name || m.id, creado: m.created_at || '' })).sort((a, b) => String(b.creado).localeCompare(String(a.creado)));
+}
+// por defecto, el Haiku más reciente de la lista
+export const modeloPorDefecto = (lista) => (lista || []).find((m) => /haiku/i.test(m.id))?.id || MODELO_BASE;
+const modelosGuardados = () => { try { return JSON.parse(localStorage.getItem(LS_MODELOS) || '[]'); } catch { return []; } };
+export const iaClave = () => String(C.S.libro.config.ia_clave || '').trim();
+export const iaModelo = () => String(C.S.libro.config.ia_modelo || '') || modeloPorDefecto(modelosGuardados());
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const okFecha = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
 
@@ -125,18 +142,74 @@ CÓMO ESTÁN LOS DATOS
 // =====================================================================
 // 2. Conversación con la API (bucle de herramientas)
 // =====================================================================
+async function llamar({ clave, cuerpo, fetchFn = fetch }) {
+  const res = await fetchFn('https://api.anthropic.com/v1/messages', { method: 'POST', headers: cabeceras(clave), body: JSON.stringify(cuerpo) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = data?.error?.message || `Error ${res.status}`;
+    const e = new Error(res.status === 401 ? 'La clave de la API no es válida.' : res.status === 429 ? 'Has llegado al límite de uso de tu clave. Prueba en un rato.' : res.status === 404 ? `El modelo «${cuerpo.model}» no existe para tu clave. Cámbialo en los ajustes del asistente.` : /credit|billing/i.test(msg) ? 'Tu cuenta de la API no tiene saldo.' : `La API ha respondido: ${msg}`);
+    e.status = res.status; throw e;
+  }
+  return data;
+}
+// una sola llamada que obliga a la IA a contestar rellenando una ficha (herramienta forzada)
+async function ficha({ clave, modelo, system, texto, tool, fetchFn, max_tokens = 1200 }) {
+  const data = await llamar({ clave, fetchFn, cuerpo: { model: modelo, max_tokens, system, tools: [tool], tool_choice: { type: 'tool', name: tool.name }, messages: [{ role: 'user', content: texto }] } });
+  const u = (data.content || []).find((b) => b.type === 'tool_use');
+  if (!u) throw Object.assign(new Error('La IA no ha devuelto una respuesta que pueda usar.'), { status: 200 });
+  return { input: u.input || {}, uso: { entrada: data.usage?.input_tokens || 0, salida: data.usage?.output_tokens || 0 } };
+}
+const codigoDe = (L, v, vale) => { const t = String(v ?? '').trim(); if (!t) return ''; const c = L.byCode[t] || L.cuentas.find((x) => norm(x.nombre) === norm(t)) || L.cuentas.find((x) => vale(x) && norm(x.nombre).includes(norm(t))); return c && vale(c) ? c.codigo : ''; };
+const viva = (c) => c.activa !== 0 && c.activa !== '0' && !esAj(c.codigo);
+const listaCtas = (L, f) => L.cuentas.filter((c) => viva(c) && f(c)).map((c) => `${c.codigo} ${c.nombre}`).join(' | ');
+
+// «ayer 23 € de cena con la Revolut» → ficha de apunte para rellenar el formulario (el usuario confirma)
+export async function interpretarApunte(L, texto, { clave, modelo, hoy = todayISO(), bancoHabitual = '', fetchFn } = {}) {
+  const dia = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'][new Date(`${hoy}T12:00:00`).getDay()];
+  const system = `Conviertes una frase en un apunte de contabilidad personal. Hoy es ${dia} ${hoy}. Usa solo cuentas de estas listas, por su código.
+Bancos y cuentas de dinero: ${listaCtas(L, (c) => kindOf(c) === 'dinero')}
+Categorías de gasto: ${listaCtas(L, (c) => kindOf(c) === 'gasto')}
+Fuentes de ingreso: ${listaCtas(L, (c) => kindOf(c) === 'ingreso')}
+${bancoHabitual ? `Si no dice con qué paga o dónde cobra, usa ${bancoHabitual}.` : ''}
+tipo: gasto (paga algo), ingreso (le entra dinero) o traspaso (mueve dinero entre sus cuentas, también invertir). concepto: corto, como lo apuntaría él (p. ej. «Cena»). imprevisto solo si dice que es algo excepcional. Si falta el importe, pon 0.`;
+  const tool = { name: 'apunte', description: 'El apunte entendido', input_schema: { type: 'object', required: ['tipo', 'importe', 'concepto', 'fecha'], properties: {
+    tipo: { type: 'string', enum: ['gasto', 'ingreso', 'traspaso'] }, importe: { type: 'number' }, concepto: { type: 'string' }, fecha: { type: 'string', description: 'AAAA-MM-DD' },
+    categoria: { type: 'string', description: 'código de la categoría de gasto o de la fuente de ingreso' }, banco: { type: 'string', description: 'código de la cuenta con la que paga, donde cobra o de la que sale el traspaso' },
+    destino: { type: 'string', description: 'solo traspaso: código de la cuenta a la que va' }, imprevisto: { type: 'boolean' } } } };
+  const { input: a, uso } = await ficha({ clave, modelo, system, texto, tool, fetchFn, max_tokens: 300 });
+  const tipo = ['gasto', 'ingreso', 'traspaso'].includes(a.tipo) ? a.tipo : 'gasto'; const dinero = (c) => ['dinero', 'deuda'].includes(kindOf(c));
+  return { uso, apunte: { tipo, importe: round2(Math.abs(num(a.importe))), concepto: String(a.concepto || '').slice(0, 80), fecha: okFecha(a.fecha) ? a.fecha : hoy,
+    categoria: tipo === 'traspaso' ? '' : codigoDe(L, a.categoria, (c) => kindOf(c) === (tipo === 'gasto' ? 'gasto' : 'ingreso')),
+    banco: codigoDe(L, a.banco, dinero), destino: tipo === 'traspaso' ? codigoDe(L, a.destino, dinero) : '', imprevisto: tipo === 'gasto' && a.imprevisto === true } };
+}
+
+// importador: propone a qué cuenta va cada movimiento del extracto que no se ha sabido clasificar (el usuario valida)
+export async function proponerCategorias(L, filas, banco, { clave, modelo, fetchFn } = {}) {
+  const otras = (c) => kindOf(c) === 'dinero' && c.codigo !== String(banco);
+  const system = `Clasificas movimientos de un extracto bancario de la cuenta «${L.nombre(banco)}» de una persona en España. Para cada uno eliges UNA cuenta por su código.
+Importe negativo = sale dinero: una categoría de gasto, o una cuenta propia si es un traspaso. Importe positivo = entra dinero: una fuente de ingreso, o una cuenta propia si es un traspaso.
+Categorías de gasto: ${listaCtas(L, (c) => kindOf(c) === 'gasto')}
+Fuentes de ingreso: ${listaCtas(L, (c) => kindOf(c) === 'ingreso')}
+Otras cuentas propias (traspasos): ${listaCtas(L, otras)}
+Si no lo ves claro, no lo incluyas: mejor sin propuesta que una mala. motivo: muy corto (máx. 8 palabras), p. ej. «supermercado» o «bizum de un amigo, no sé de qué».`;
+  const tool = { name: 'proponer', description: 'Cuenta propuesta para cada movimiento', input_schema: { type: 'object', required: ['propuestas'], properties: { propuestas: { type: 'array', items: { type: 'object', required: ['i', 'cuenta'], properties: { i: { type: 'integer' }, cuenta: { type: 'string' }, motivo: { type: 'string' } } } } } } };
+  const out = []; const uso = { entrada: 0, salida: 0 };
+  for (let k = 0; k < filas.length; k += 50) {
+    const lote = filas.slice(k, k + 50); const texto = lote.map((f) => `${f.i} | ${f.fecha} | ${String(f.importe).replace('.', ',')} € | ${String(f.concepto).slice(0, 120)}`).join('\n');
+    const r = await ficha({ clave, modelo, system, texto, tool, fetchFn, max_tokens: 2500 }); uso.entrada += r.uso.entrada; uso.salida += r.uso.salida;
+    for (const p of r.input.propuestas || []) {
+      const f = lote.find((x) => x.i === Number(p.i)); if (!f) continue;
+      const vale = (c) => viva(c) && (otras(c) || kindOf(c) === (f.importe < 0 ? 'gasto' : 'ingreso'));
+      const cuenta = codigoDe(L, p.cuenta, vale); if (cuenta) out.push({ i: f.i, cuenta, motivo: String(p.motivo || '').slice(0, 80) });
+    }
+  }
+  return { propuestas: out, uso };
+}
+
 export async function preguntar({ L, clave, modelo, mensajes, alUsar, fetchFn = fetch, maxVueltas = 8 }) {
   const uso = { entrada: 0, salida: 0 }; const hist = [...mensajes];
   for (let i = 0; i < maxVueltas; i++) {
-    const res = await fetchFn('https://api.anthropic.com/v1/messages', { method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': clave, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: JSON.stringify({ model: modelo, max_tokens: 1500, system: sistema(L), tools: HERRAMIENTAS.map(({ name, description, input_schema }) => ({ name, description, input_schema })), messages: hist }) });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const msg = data?.error?.message || `Error ${res.status}`;
-      const e = new Error(res.status === 401 ? 'La clave de la API no es válida.' : res.status === 429 ? 'Has llegado al límite de uso de tu clave. Prueba en un rato.' : res.status === 404 ? `El modelo «${modelo}» no existe para tu clave. Cámbialo en ⚙.` : /credit|billing/i.test(msg) ? 'Tu cuenta de la API no tiene saldo.' : `La API ha respondido: ${msg}`);
-      e.status = res.status; throw e;
-    }
+    const data = await llamar({ clave, fetchFn, cuerpo: { model: modelo, max_tokens: 1500, system: sistema(L), tools: HERRAMIENTAS.map(({ name, description, input_schema }) => ({ name, description, input_schema })), messages: hist } });
     uso.entrada += data.usage?.input_tokens || 0; uso.salida += data.usage?.output_tokens || 0;
     hist.push({ role: 'assistant', content: data.content });
     const usos = (data.content || []).filter((b) => b.type === 'tool_use');
@@ -168,41 +241,26 @@ const aHtml = (t) => {
 export function viewIA() {
   const { S, $, $$, esc, view } = C; const L = S.libro;
   const st = (S.ia ??= { chat: [], hist: [], uso: { entrada: 0, salida: 0 }, ocupado: false, estado: '' });
-  const clave = () => String(L.config.ia_clave || '').trim(); const modelo = () => String(L.config.ia_modelo || IA_MODELOS[0][0]);
+  const clave = iaClave; const modelo = iaModelo;
   const pinta = () => {
     view().innerHTML = `<div class="ia">
-      <div class="row between" style="gap:8px;margin-bottom:8px"><span class="small muted">${clave() ? `Con tu clave · ${esc((IA_MODELOS.find(([k]) => k === modelo()) || [modelo(), modelo()])[1].split(' ')[0])}` : 'Aún sin clave de la API'}</span>
+      <div class="row between" style="gap:8px;margin-bottom:8px"><span class="small muted">${clave() ? `Con tu clave · ${esc((modelosGuardados().find((m) => m.id === modelo()) || { nombre: modelo() }).nombre)}` : 'Aún sin clave de la API'}</span>
         <span class="row" style="gap:6px">${st.chat.length ? '<button class="btn sm" id="ianew">Nueva conversación</button>' : ''}<button class="btn sm" id="iacfg" aria-label="Ajustes del asistente">⚙</button></span></div>
       <div class="ia-chat" id="iachat">${st.chat.length ? st.chat.map((m) => `<div class="ia-msg ${m.rol}">${m.rol === 'yo' ? `<p>${esc(m.texto)}</p>` : m.rol === 'error' ? `<p>⚠️ ${esc(m.texto)}</p>` : aHtml(m.texto)}</div>`).join('') : `<div class="ia-vacio"><div class="t">Pregúntame por tus números</div><div class="small muted">Las cuentas las hace Financito; yo las busco, las comparo y te las cuento.</div>
           <div class="ia-sug">${SUGERENCIAS.map((s) => `<button type="button" data-sug="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`}
         ${st.ocupado ? `<div class="ia-msg ia"><p class="muted">… ${esc(st.estado || 'pensando')}</p></div>` : ''}</div>
       <form class="ia-form" id="iaform"><textarea id="iatxt" rows="2" placeholder="Escribe tu pregunta…" ${st.ocupado ? 'disabled' : ''}></textarea><button class="btn primary" ${st.ocupado ? 'disabled' : ''}>Enviar</button></form>
-      <p class="small muted" style="margin-top:6px">Tu pregunta y los datos necesarios para responderla se envían a Anthropic con tu clave. ${st.uso.entrada ? `Esta conversación: ${C.fmt(st.uso.entrada + st.uso.salida, 0)} tokens.` : ''}</p></div>`;
+      <p class="small muted" style="margin-top:6px">Tu pregunta y los datos necesarios para responderla se envían a Anthropic con tu clave. ${st.uso.entrada ? `Esta conversación: ${C.fmt(st.uso.entrada + st.uso.salida, 0)} tokens${costeTxt(modelo(), st.uso)} (aprox.).` : ''}</p></div>`;
     const chat = $('#iachat'); chat.scrollTop = chat.scrollHeight;
-    $('#iacfg').onclick = () => config();
+    $('#iacfg').onclick = () => configIA(() => viewIA(), true);
     if ($('#ianew')) $('#ianew').onclick = () => { S.ia = null; viewIA(); };
     $$('[data-sug]').forEach((b) => { b.onclick = () => enviar(b.dataset.sug); });
     $('#iaform').onsubmit = (e) => { e.preventDefault(); enviar($('#iatxt').value); };
     $('#iatxt').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar($('#iatxt').value); } };
   };
-  const config = (luego) => C.formModal({
-    title: 'Asistente con IA',
-    fields: [
-      { key: 'ia_clave', label: 'Clave de la API de Anthropic', placeholder: 'sk-ant-…', hint: 'Se guarda en tu hoja privada de Google (pestaña Config), no en el código de la app. Créala en console.anthropic.com, solo para Financito y con un límite de gasto mensual bajo. Déjala vacía para quitarla.' },
-      { key: 'ia_modelo', label: 'Modelo', type: 'select', options: IA_MODELOS },
-    ],
-    values: { ia_clave: clave(), ia_modelo: modelo() }, saveLabel: 'Guardar',
-    onSave: async (d) => {
-      const k = String(d.ia_clave || '').trim();
-      if (k && !/^sk-ant-/.test(k)) throw new Error('Esa clave no parece de Anthropic: empieza por «sk-ant-»');
-      if (k !== clave()) await C.setConfig('ia_clave', k);
-      if (d.ia_modelo !== modelo()) await C.setConfig('ia_modelo', d.ia_modelo);
-      await C.reload(); if (luego && k) luego(); else viewIA();
-    },
-  });
   const enviar = async (texto) => {
     const t = String(texto || '').trim(); if (!t || st.ocupado) return;
-    if (!clave()) { config(() => { viewIA(); S.iaEnviar(t); }); return; } // la pide la primera vez que se va a usar
+    if (!clave()) { configIA(() => { viewIA(); S.iaEnviar(t); }); return; } // la pide la primera vez que se va a usar
     st.chat.push({ rol: 'yo', texto: t }); st.ocupado = true; st.estado = ''; pinta();
     try {
       const r = await preguntar({ L: S.libro, clave: clave(), modelo: modelo(), mensajes: [...st.hist, { role: 'user', content: t }],
@@ -216,3 +274,34 @@ export function viewIA() {
   S.iaEnviar = enviar;
   pinta();
 }
+
+// Clave y modelo. La clave se pide la primera vez que hace falta y se guarda en la hoja privada del usuario (Config `ia_clave`).
+// `luego` se llama al guardar si hay clave; con `siempre`, también si se quita.
+export function configIA(luego, siempre = false) {
+  const lista = modelosGuardados(); const actual = iaModelo();
+  const opciones = (ls) => { const o = ls.map((m) => [m.id, m.nombre]); if (!o.some(([id]) => id === actual)) o.unshift([actual, actual]); return o; };
+  C.formModal({
+    title: 'Asistente con IA',
+    fields: [
+      { key: 'ia_clave', label: 'Clave de la API de Anthropic', placeholder: 'sk-ant-…', hint: 'Se guarda en tu hoja privada de Google (pestaña Config), no en el código de la app. Créala en console.anthropic.com, solo para Financito y con un límite de gasto mensual bajo. Déjala vacía para quitarla.' },
+      { key: 'ia_modelo', label: 'Modelo', type: 'select', options: opciones(lista), hint: lista.length ? 'Lista cargada de tu clave. Por defecto, el Haiku más reciente (el más barato).' : 'Al guardar la clave se carga la lista de modelos disponibles y se elige el Haiku más reciente.' },
+    ],
+    values: { ia_clave: iaClave(), ia_modelo: actual }, saveLabel: 'Guardar',
+    extra: iaClave() ? '<button type="button" class="btn sm" id="iamods" style="margin-bottom:10px">↻ Actualizar la lista de modelos</button>' : '',
+    onSave: async (d) => {
+      const k = String(d.ia_clave || '').trim(); const nueva = k !== iaClave();
+      if (k && !/^sk-ant-/.test(k)) throw new Error('Esa clave no parece de Anthropic: empieza por «sk-ant-»');
+      let mod = d.ia_modelo;
+      if (k && (nueva || !modelosGuardados().length)) { // primera vez: se cargan los modelos y se elige el Haiku más reciente
+        try { const ls = await cargarModelos(k); localStorage.setItem(LS_MODELOS, JSON.stringify(ls)); if (nueva || !C.S.libro.config.ia_modelo) mod = modeloPorDefecto(ls); } catch (e) { if (/no es válida/.test(e.message)) throw e; }
+      }
+      if (nueva) await C.setConfig('ia_clave', k);
+      if (mod !== String(C.S.libro.config.ia_modelo || '')) await C.setConfig('ia_modelo', mod);
+      await C.reload(); if (k || siempre) luego?.();
+    },
+  });
+  const b = C.$('#iamods'); if (b) b.onclick = async () => {
+    try { b.disabled = true; b.textContent = 'Cargando…'; const ls = await cargarModelos(iaClave()); localStorage.setItem(LS_MODELOS, JSON.stringify(ls)); C.closeModal(); configIA(luego, siempre); C.toast(`${ls.length} modelos cargados`); } catch (e) { b.disabled = false; b.textContent = '↻ Actualizar la lista de modelos'; C.toast(e.message, 4000); }
+  };
+}
+export { costeTxt };

@@ -2,7 +2,7 @@ import { CONFIG } from './config.js';
 import { auth, AuthError, ConflictError, SheetsStore, LocalStore, PruebaStore, OfflineStore, cacheDb, cola } from './store.js';
 import { revisar, NIVEL } from './revision.js';
 import { initCalc, viewCalc } from './calc.js';
-import { initIA, viewIA } from './ia.js';
+import { initIA, viewIA, interpretarApunte, iaClave, iaModelo, configIA, costeTxt } from './ia.js';
 import {
   Libro, TABLES, CLASES, uid, round2, num, truthy, todayISO, ym, addMonths, eur, fmt, MESES, mesLargo, normDate, cuadroPrestamo, participacion, pad, kindOf, KIND_LABEL, CTA, CTA_DEF, displayGroup, nextCode, lastDay, monthsBetween,
 } from './model.js';
@@ -696,7 +696,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 63; // la misma que CACHE en sw.js
+const VERSION = 64; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
@@ -836,6 +836,7 @@ function viewApuntar() {
 
   view().innerHTML = `<div class="seg" role="tablist">${PLANTILLAS.map(([k, l]) => `<button role="tab" data-t="${k}" class="${k === t ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>
     <div class="flow" style="margin-top:12px">ℹ ${esc(flows[t])}</div>
+    ${['gasto', 'ingreso', 'traspaso'].includes(t) && S.store.kind !== 'offline' ? `<form class="dimelo" id="dimelo"><input id="dimtxt" placeholder="✨ Dímelo: «ayer 23 € de cena con la Revolut»" autocomplete="off" aria-label="Apuntar con una frase">${window.SpeechRecognition || window.webkitSpeechRecognition ? '<button type="button" class="btn sm" id="dimmic" aria-label="Dictar">🎤</button>' : ''}<button class="btn sm">Rellenar</button></form><div class="small muted" id="dimnota" style="margin:-4px 2px 8px" hidden></div>` : ''}
     ${t === 'gasto' || t === 'ingreso' ? '<div id="habit"></div>' : ''}
     <form id="apunte" novalidate>${body}<button class="btn primary block" type="submit">Guardar</button></form>`;
 
@@ -864,8 +865,44 @@ function viewApuntar() {
   }
   $$('#quick button').forEach((b) => { b.onclick = () => { $$('#quick button').forEach((x) => x.classList.remove('on')); b.classList.add('on'); setPicker(form, 'debe', b.dataset.v); }; });
   if (form.elements.debe && $('#quick')) form.elements.debe.onchange = () => $$('#quick button').forEach((x) => x.classList.toggle('on', x.dataset.v === form.elements.debe.value));
+  // «Dímelo»: una frase → la IA devuelve la ficha y se rellena el formulario; no se guarda nada hasta pulsar Guardar
+  const rellenar = (a) => {
+    const f = form.elements; if (a.concepto) f.concepto.value = a.concepto; if (a.fecha) f.fecha.value = a.fecha;
+    if (a.importe) f.importe.value = String(a.importe).replace('.', ',');
+    const [debe, haber] = a.tipo === 'gasto' ? [a.categoria, a.banco] : a.tipo === 'ingreso' ? [a.banco, a.categoria] : [a.destino, a.banco];
+    if (debe) setPicker(form, 'debe', debe); if (haber) setPicker(form, 'haber', haber);
+    if (f.imprevisto) f.imprevisto.checked = !!a.imprevisto;
+    $$('#quick button').forEach((x) => x.classList.toggle('on', x.dataset.v === f.debe.value));
+    const faltan = [!a.importe && 'el importe', !debe && (a.tipo === 'gasto' ? 'la categoría' : a.tipo === 'ingreso' ? 'el banco' : 'la cuenta de destino'), !haber && (a.tipo === 'ingreso' ? 'el tipo de ingreso' : 'el banco')].filter(Boolean);
+    const nota = $('#dimnota'); if (nota) { nota.hidden = false; nota.textContent = `${faltan.length ? `No he sacado ${faltan.join(' ni ')}: revísalo. ` : 'Revísalo y pulsa Guardar. '}${a.costeTxt || ''}`; }
+    if (!a.importe) f.importe.focus();
+  };
+  if (S.apPre) { const a = S.apPre; S.apPre = null; if (a.tipo === t) rellenar(a); }
+  const dim = $('#dimelo');
+  if (dim) {
+    const entender = async () => {
+      const txt = $('#dimtxt').value.trim(); if (!txt) return;
+      if (!iaClave()) { configIA(() => { S.apDim = txt; viewApuntar(); }); return; }
+      const bt = $('button:not([type=button])', dim); bt.disabled = true; bt.textContent = '…';
+      try {
+        const r = await interpretarApunte(L, txt, { clave: iaClave(), modelo: iaModelo(), bancoHabitual: firstTes ? `${firstTes} ${L.nombre(firstTes)}` : '' });
+        const a = { ...r.apunte, costeTxt: `(${fmt(r.uso.entrada + r.uso.salida, 0)} tokens${costeTxt(iaModelo(), r.uso)})` };
+        if (a.tipo !== t || !form.isConnected) { S.apuntar = a.tipo; S.apPre = a; if (location.hash === '#/apuntar') viewApuntar(); } else rellenar(a); // si la pantalla se repintó mientras tanto, se rellena la nueva
+      } catch (e) { toast(e.status ? e.message : 'No he podido conectar con la IA. Apúntalo a mano.', 4000); }
+      if (bt.isConnected) { bt.disabled = false; bt.textContent = 'Rellenar'; }
+    };
+    dim.onsubmit = (e) => { e.preventDefault(); entender(); };
+    if (S.apDim) { $('#dimtxt').value = S.apDim; S.apDim = null; entender(); }
+    const mic = $('#dimmic');
+    if (mic) mic.onclick = () => {
+      const R = window.SpeechRecognition || window.webkitSpeechRecognition; const rec = new R(); rec.lang = 'es-ES'; rec.interimResults = false;
+      mic.textContent = '🔴'; rec.onresult = (ev) => { $('#dimtxt').value = ev.results[0][0].transcript; entender(); };
+      rec.onerror = () => toast('No te he oído. Prueba otra vez o escríbelo.'); rec.onend = () => { mic.textContent = '🎤'; };
+      try { rec.start(); } catch { mic.textContent = '🎤'; }
+    };
+  }
   const am = $('#f_amortizar'); if (am) am.onchange = () => { $('#amortbox').hidden = !am.checked; };
-  setTimeout(() => form.elements.importe?.focus(), 50);
+  if (!$('#dimnota') || $('#dimnota').hidden) setTimeout(() => form.elements.importe?.focus(), 50);
 
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -1386,6 +1423,9 @@ function mayorCuenta(code) {
   const fin = round2(ini + (dn ? sd - sh : sh - sd));
   const tLine = (r) => `<div class="t-line tap" data-id="${esc(r.id)}"><span class="t-date">${esc(shortDate(r.fecha))}</span><span class="t-desc">${esc(r.concepto || '')}</span><span class="t-amt">${fmt(r.importe)}</span>${tipBtn(r)}</div>`;
   const area = AREA[k] || 'Balance';
+  // T clásica: enfrente de cada columna, la otra mitad de esos movimientos (qué cuentas se movieron al otro lado), sumada por cuenta
+  const enfrente = (list, lado) => { const por = {}; for (const r of list) { const o = lado === 'h' ? r.haber : r.debe; por[o] = round2((por[o] || 0) + r.importe); }
+    return Object.entries(por).sort((a, b) => b[1] - a[1]).map(([o, v]) => `<div class="t-line"><span class="t-desc"><a href="#" class="t-go" data-go="${esc(o)}">${emojiFor(L.byCode[o])} ${esc(L.nombre(o))}</a></span><span class="t-amt">${fmt(v)}</span></div>`).join(''); };
   // cada movimiento con sus dos cuentas: a la izquierda la que va al debe, a la derecha la que va al haber
   const aCell = (acc, imp, side, r) => { const kk = L.kind(acc); const ar = AREA[kk] || 'Balance'; const me = acc === code;
     return `<div class="a-cell ${side === 'd' ? 'l' : ''} ${me ? 'me' : ''}"><span class="a-acc">${emojiFor(L.byCode[acc])} ${me ? `<strong>${esc(L.nombre(acc))}</strong>` : `<a href="#" class="t-go" data-go="${esc(acc)}">${esc(L.nombre(acc))}</a>`}<small><span class="chip area-${ar === 'PyG' ? 'pyg' : 'bal'}">${ar}</span> ${esc((MOVE[kk] || MOVE.contable)[side === 'd' ? 0 : 1])}</small></span><span class="a-amt">${fmt(imp)}</span></div>`; };
@@ -1399,7 +1439,10 @@ function mayorCuenta(code) {
       ${S.mayorModo === 'clasica' ? `<div class="t-cols">
         <div class="t-col"><div class="t-h">Debe <small>${dn ? 'suma' : 'resta'}</small></div>${d.map(tLine).join('') || '<div class="t-empty">—</div>'}<div class="t-sum">${fmt(sd)}</div></div>
         <div class="t-col"><div class="t-h">Haber <small>${dn ? 'resta' : 'suma'}</small></div>${h.map(tLine).join('') || '<div class="t-empty">—</div>'}<div class="t-sum">${fmt(sh)}</div></div>
-      </div>` : `<div class="a-grid">
+      </div>${rows.length ? `<div class="t-otra"><div class="t-otra-h">La otra mitad de estos movimientos, por cuenta</div><div class="t-cols">
+        <div class="t-col"><div class="t-h">Debe de otras cuentas <small>pareja de tu haber</small></div>${enfrente(h, 'd') || '<div class="t-empty">—</div>'}<div class="t-sum">${fmt(sh)}</div></div>
+        <div class="t-col"><div class="t-h">Haber de otras cuentas <small>pareja de tu debe</small></div>${enfrente(d, 'h') || '<div class="t-empty">—</div>'}<div class="t-sum">${fmt(sd)}</div></div>
+      </div></div>` : ''}` : `<div class="a-grid">
         <div class="a-h l">Debe</div><div class="a-h">Haber</div>
         ${rows.map((r) => `<div class="a-row tap" data-id="${esc(r.id)}"><div class="a-concept"><span class="muted">${esc(shortDate(r.fecha))}</span> ${esc(r.concepto || '')}</div>${aCell(r.debe, r.importe, 'd', r)}${aCell(r.haber, r.importe, 'h', r)}</div>`).join('') || '<div class="t-empty" style="grid-column:1/-1">Sin movimientos en este periodo.</div>'}
         <div class="a-sum l">${fmt(sd + sh)}</div><div class="a-sum">${fmt(sd + sh)} <b class="pos">✓</b></div>
@@ -2960,7 +3003,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 initCalc({ S, $, $$, esc, view });
-initIA({ S, $, $$, esc, view, fmt, formModal, setConfig, reload });
+initIA({ S, $, $$, esc, view, fmt, formModal, setConfig, reload, closeModal, toast });
 initImport({
   S, $, $$, esc, toast, fail, view, render, reload, setConfig, openPicker, emojiFor, newEntry, entrarPrueba,
   isGasto, isIngreso, isMoney, isPayer, isUsable: (c) => !!c && c.activa !== 0 && c.activa !== '0',

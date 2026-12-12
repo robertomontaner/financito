@@ -1,5 +1,6 @@
 // Importadores: extractos bancarios (CSV, Excel, Norma 43, CAMT.053, OFX) y el asistente «con Claude» (JSON).
 // Este módulo no conoce la interfaz por dentro: app.js le pasa sus utilidades con initImport(ctx).
+import { proponerCategorias, iaClave, iaModelo, configIA, costeTxt } from './ia.js';
 import { uid, round2, num, todayISO, eur, kindOf, displayGroup, normDate } from './model.js';
 
 let C = null;
@@ -609,7 +610,7 @@ function pasoClasificar(box, esc) {
     if (d.tipo === 'nuevo') return `nuevo → ${L.nombre(row.cat)}${row.imp ? ' (imprevisto)' : ''}`;
     return 'ignorado';
   };
-  const catBtn = (r) => { const c = L.byCode[r.cat]; return c ? `<button class="ix-cat" data-cat="${r.i}"><span>${C.emojiFor(c)}</span> ${esc(c.nombre)}${r.src ? `<small>${{ regla: 'tu regla', historial: 'como otras veces', palabras: 'por el nombre', cuenta: 'traspaso' }[r.src] || ''}</small>` : ''}</button>` : `<button class="ix-cat none" data-cat="${r.i}">${r.importe < 0 ? 'Elegir categoría…' : 'Elegir de dónde viene…'}</button>`; };
+  const catBtn = (r) => { const c = L.byCode[r.cat]; return c ? `<button class="ix-cat" data-cat="${r.i}"><span>${C.emojiFor(c)}</span> ${esc(c.nombre)}${r.src ? `<small>${{ regla: 'tu regla', historial: 'como otras veces', palabras: 'por el nombre', cuenta: 'traspaso', ia: `✨ ${r.motivo || 'lo propone la IA'}` }[r.src] || ''}</small>` : ''}</button>` : `<button class="ix-cat none" data-cat="${r.i}">${r.importe < 0 ? 'Elegir categoría…' : 'Elegir de dónde viene…'}</button>`; };
   const foco = s.foco !== undefined ? rows.find((r) => r.i === s.foco) : pend[0];
   const sb = saldoBanco(rows);
   const head = `<div class="ix-bar card"><div class="grow"><strong>${esc(bn)}</strong> <span class="small muted">· ${esc(s.file || '')}</span>
@@ -641,12 +642,14 @@ function pasoClasificar(box, esc) {
     body = `<div class="card center"><div style="font-size:32px">👌</div><strong>Todo decidido</strong><p class="small muted" style="margin-bottom:0">Revisa abajo lo que solo está en Financito y pulsa «Aplicar».</p></div>`;
   }
   const nuevosSug = rows.filter((r) => r.estado === 'nuevo' && !r.dec && r.cat);
+  // lo que la app no ha sabido clasificar con seguridad (sin propuesta o solo «por el nombre»): se le puede pedir a la IA
+  const paraIA = rows.filter((r) => r.estado === 'nuevo' && !r.dec && (!r.cat || r.src === 'palabras'));
   const fin = soloVis.length ? `<div class="card" style="margin-top:12px"><h3 style="margin-top:0">Apuntado en Financito, pero no está en el extracto</h3>
       <p class="small muted" style="margin-top:0">Del ${esc(C.shortDate(s.ini))} al ${esc(C.shortDate(s.fin))} en ${esc(bn)}. Puede ser un duplicado, algo que pagaste desde otra cuenta o que aún no ha pasado por el banco.</p>
       <ul class="list">${soloVis.map((x) => `<li><div class="grow"><div class="t">${esc(x.r.concepto)}</div><div class="s">${esc(C.shortDate(x.r.fecha))} · ${esc(contrap(x.r))}</div></div><span class="ix-amt ${signoEn(x.r, banco) < 0 ? 'neg' : 'pos'}">${eur(signoEn(x.r, banco))}</span><button class="btn sm ${x.borrar ? 'danger' : ''}" data-sf="${x.j}">${x.borrar ? 'Se borrará' : 'Se queda'}</button></li>`).join('')}</ul></div>` : '';
   let saldoHtml = '';
   if (sb) { const p = proyeccion(L, banco, rows, s.soloFin, sb.fecha); const d = round2(sb.saldo - p); saldoHtml = `<div class="card" style="margin-top:12px"><strong>Saldo</strong><p class="small" style="margin:6px 0 0">El banco dice <strong>${eur(sb.saldo)}</strong> el ${esc(C.shortDate(sb.fecha))}. Con lo que vas a aplicar, Financito dirá <strong>${eur(p)}</strong>: ${Math.abs(d) < 0.01 ? '<span class="pos">✓ cuadra</span>' : `<span class="neg">${d < 0 ? `sobran ${eur(-d)}` : `faltan ${eur(d)}`}</span> (lo que quede se corrige en el cierre de saldos)`}.</p></div>`; }
-  box.innerHTML = `${head}${nuevosSug.length > 1 ? `<button class="btn sm" id="cznsug" style="margin-bottom:10px">Añadir los ${nuevosSug.length} nuevos que ya tienen categoría propuesta</button>` : ''}${body}${fin}${saldoHtml}
+  box.innerHTML = `${head}${nuevosSug.length > 1 ? `<button class="btn sm" id="cznsug" style="margin-bottom:10px">Añadir los ${nuevosSug.length} nuevos que ya tienen categoría propuesta</button>` : ''}${paraIA.length && C.S.store.kind !== 'offline' ? `<button class="btn sm" id="czia" style="margin:0 0 10px 6px">✨ Que la IA proponga categoría para ${paraIA.length === 1 ? 'el que no sé' : `los ${paraIA.length} que no sé`}</button>` : ''}${s.iaNota ? `<div class="small muted" style="margin:-4px 2px 10px">${esc(s.iaNota)}</div>` : ''}${body}${fin}${saldoHtml}
     <div class="row" style="gap:8px;margin-top:12px"><button class="btn" id="ixback">Empezar de nuevo</button></div>`;
 
   const redo = () => pasoClasificar(box, esc);
@@ -676,6 +679,16 @@ function pasoClasificar(box, esc) {
   C.$('[data-skip]', box)?.addEventListener('click', () => { const k = pend.indexOf(foco); s.foco = pend[(k + 1) % pend.length].i; redo(); });
   C.$$('[data-imp]', box).forEach((b) => { b.onclick = () => { const r = rows.find((x) => x.i === Number(b.dataset.imp)); r.imp = !r.imp; s.foco = r.i; redo(); }; });
   C.$$('[data-sf]', box).forEach((b) => { b.onclick = () => { const x = s.soloFin[Number(b.dataset.sf)]; x.borrar = !x.borrar; redo(); }; });
+  C.$('#czia')?.addEventListener('click', async (e) => {
+    if (!iaClave()) { configIA(() => { C.render(); }); return; }
+    const b = e.currentTarget; b.disabled = true; b.textContent = '✨ Pensando…';
+    try {
+      const r = await proponerCategorias(L, paraIA.map((x) => ({ i: x.i, fecha: x.fecha, importe: x.importe, concepto: x.corto && x.corto !== x.concepto ? `${x.corto} (${x.orig || x.concepto})` : x.concepto })), banco, { clave: iaClave(), modelo: iaModelo() });
+      for (const p of r.propuestas) { const row = rows.find((x) => x.i === p.i); if (row && !row.dec) { row.cat = p.cuenta; row.src = 'ia'; row.motivo = p.motivo; } }
+      s.iaNota = `La IA ha propuesto ${r.propuestas.length} de ${paraIA.length}. Son propuestas: revísalas antes de añadirlas. (${r.uso.entrada + r.uso.salida} tokens${costeTxt(iaModelo(), r.uso)})`;
+      redo();
+    } catch (err) { b.disabled = false; b.textContent = '✨ Reintentar'; C.toast(err.status ? err.message : 'No he podido conectar con la IA.', 4000); }
+  });
   C.$('#cznsug')?.addEventListener('click', () => { for (const r of nuevosSug) r.dec = { tipo: 'nuevo' }; redo(); });
   C.$$('[data-cat]', box).forEach((b) => {
     b.onclick = () => {

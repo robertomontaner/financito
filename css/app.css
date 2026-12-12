@@ -744,3 +744,9 @@ p .tip-i { margin: 0 2px; cursor: default; }
 .ia-sug button { font: inherit; font-size: 13px; padding: 7px 11px; border-radius: 99px; border: 1px solid var(--line); background: var(--surface); color: inherit; cursor: pointer; text-align: left; }
 .ia-form { display: flex; gap: 8px; align-items: flex-end; margin-top: 6px; }
 .ia-form textarea { flex: 1; min-width: 0; resize: none; }
+.t-otra { margin-top: 12px; opacity: .9; }
+.t-otra-h { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.t-otra .t-cols { border-top: 1px dashed var(--line); }
+.t-otra .t-line { cursor: default; }
+.dimelo { display: flex; gap: 6px; margin: 10px 0 8px; }
+.dimelo input { flex: 1; min-width: 0; }
