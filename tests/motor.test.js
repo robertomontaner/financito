@@ -175,7 +175,7 @@ test('asistente: saldos, situación y conversación con herramientas (API simula
   const r = await preguntar({ L, clave: 'sk-ant-prueba', modelo: 'm', mensajes: [{ role: 'user', content: '¿Cómo fue enero?' }], alUsar: (x) => usados.push(x), fetchFn });
   assert.equal(r.texto, 'Has ahorrado.'); assert.deepEqual(usados, ['totales']); assert.deepEqual(r.uso, { entrada: 300, salida: 50 });
   const res = JSON.parse(vistos[1].messages.at(-1).content[0].content); assert.equal(res.ingresos, iaTotales(L, { desde: '2026-01-01', hasta: '2026-01-31' }).ingresos);
-  await assert.rejects(preguntar({ L, clave: 'x', modelo: 'm', mensajes: [], fetchFn: async () => ({ ok: false, status: 401, json: async () => ({ error: { message: 'invalid x-api-key' } }) }) }), /no es válida/);
+  await assert.rejects(preguntar({ L, clave: 'sk-ant-x', modelo: 'm', mensajes: [], fetchFn: async () => ({ ok: false, status: 401, json: async () => ({ error: { message: 'invalid x-api-key' } }) }) }), /no es válida/);
 });
 
 import { interpretarApunte, proponerCategorias, cargarModelos, modeloPorDefecto, costeAprox } from '../js/ia.js';
@@ -183,23 +183,50 @@ const fichaFalsa = (input, visto) => async (url, opt) => { const b = JSON.parse(
 
 test('asistente: una frase se convierte en apunte con cuentas que existen (y lo que no existe se deja vacío)', async () => {
   const L = libro({ diario: base() }); const visto = [];
-  const r = await interpretarApunte(L, 'ayer 23 de cena con mediolanum', { clave: 'k', modelo: 'm', hoy: '2026-01-31', fetchFn: fichaFalsa({ tipo: 'gasto', importe: -23, concepto: 'Cena', fecha: '2026-01-30', categoria: 'no existe', banco: 'Mediolanum' }, visto) });
+  const r = await interpretarApunte(L, 'ayer 23 de cena con mediolanum', { clave: 'sk-ant-k', modelo: 'm', hoy: '2026-01-31', fetchFn: fichaFalsa({ tipo: 'gasto', importe: -23, concepto: 'Cena', fecha: '2026-01-30', categoria: 'no existe', banco: 'Mediolanum' }, visto) });
   assert.deepEqual({ ...r.apunte }, { tipo: 'gasto', importe: 23, concepto: 'Cena', fecha: '2026-01-30', categoria: '', banco: '5721', destino: '', imprevisto: false });
   assert.equal(visto[0].tool_choice.name, 'apunte'); assert.match(visto[0].system, /Hoy es sábado 2026-01-31/); assert.match(visto[0].system, /5721 Mediolanum/);
-  const t = await interpretarApunte(L, 'paso 500 a trade', { clave: 'k', modelo: 'm', hoy: '2026-01-31', fetchFn: fichaFalsa({ tipo: 'traspaso', importe: 500, concepto: 'Ahorro', fecha: 'mañana', banco: '5721', destino: '540', categoria: '600' }) });
+  const t = await interpretarApunte(L, 'paso 500 a trade', { clave: 'sk-ant-k', modelo: 'm', hoy: '2026-01-31', fetchFn: fichaFalsa({ tipo: 'traspaso', importe: 500, concepto: 'Ahorro', fecha: 'mañana', banco: '5721', destino: '540', categoria: '600' }) });
   assert.equal(t.apunte.destino, '540'); assert.equal(t.apunte.categoria, ''); assert.equal(t.apunte.fecha, '2026-01-31', 'una fecha rara pasa a hoy');
 });
 
 test('asistente: propuestas del importador solo con cuentas válidas para el signo del movimiento', async () => {
   const L = libro({ diario: base() });
   const filas = [{ i: 0, fecha: '2026-01-05', importe: -12, concepto: 'MERCADONA' }, { i: 1, fecha: '2026-01-06', importe: 900, concepto: 'TRANSFERENCIA' }, { i: 2, fecha: '2026-01-07', importe: -5, concepto: 'X' }];
-  const r = await proponerCategorias(L, filas, '5721', { clave: 'k', modelo: 'm', fetchFn: fichaFalsa({ propuestas: [{ i: 0, cuenta: '600', motivo: 'supermercado' }, { i: 1, cuenta: '600', motivo: 'un gasto no vale para un cobro' }, { i: 2, cuenta: '5721' }, { i: 9, cuenta: '600' }] }) });
+  const r = await proponerCategorias(L, filas, '5721', { clave: 'sk-ant-k', modelo: 'm', fetchFn: fichaFalsa({ propuestas: [{ i: 0, cuenta: '600', motivo: 'supermercado' }, { i: 1, cuenta: '600', motivo: 'un gasto no vale para un cobro' }, { i: 2, cuenta: '5721' }, { i: 9, cuenta: '600' }] }) });
   assert.deepEqual(r.propuestas, [{ i: 0, cuenta: '600', motivo: 'supermercado' }]); assert.deepEqual(r.uso, { entrada: 700, salida: 60 });
 });
 
 test('asistente: lista de modelos, Haiku más reciente por defecto y coste aproximado', async () => {
-  const ls = await cargarModelos('k', async () => ({ ok: true, status: 200, json: async () => ({ data: [{ id: 'claude-haiku-4', display_name: 'Haiku 4', created_at: '2025-01-01' }, { id: 'claude-sonnet-9', display_name: 'Sonnet 9', created_at: '2026-11-01' }, { id: 'claude-haiku-9', display_name: 'Haiku 9', created_at: '2026-10-01' }] }) }));
+  const ls = await cargarModelos('sk-ant-k', async () => ({ ok: true, status: 200, json: async () => ({ data: [{ id: 'claude-haiku-4', display_name: 'Haiku 4', created_at: '2025-01-01' }, { id: 'claude-sonnet-9', display_name: 'Sonnet 9', created_at: '2026-11-01' }, { id: 'claude-haiku-9', display_name: 'Haiku 9', created_at: '2026-10-01' }] }) }));
   assert.deepEqual(ls.map((m) => m.id), ['claude-sonnet-9', 'claude-haiku-9', 'claude-haiku-4']); assert.equal(modeloPorDefecto(ls), 'claude-haiku-9'); assert.equal(modeloPorDefecto([]), 'claude-haiku-5-5');
   assert.equal(costeAprox('claude-haiku-9', { entrada: 1e6, salida: 1e6 }), 0.6); assert.equal(costeAprox('otro', { entrada: 1, salida: 1 }), null);
-  await assert.rejects(cargarModelos('k', async () => ({ ok: false, status: 401, json: async () => ({}) })), /no es válida/);
+  await assert.rejects(cargarModelos('sk-ant-k', async () => ({ ok: false, status: 401, json: async () => ({}) })), /no es válida/);
+});
+
+import { proveedor, aOpenAI, deOpenAI } from '../js/ia.js';
+test('asistente: con una clave de OpenAI se traduce la conversación, las herramientas y la respuesta', async () => {
+  assert.equal(proveedor('sk-ant-abc'), 'anthropic'); assert.equal(proveedor('sk-proj-abc'), 'openai');
+  const L = libro({ diario: base() }); const vistos = []; let n = 0;
+  const fetchFn = async (url, opt) => {
+    vistos.push({ url, h: opt.headers, b: JSON.parse(opt.body) }); n++;
+    return { ok: true, status: 200, json: async () => (n === 1
+      ? { choices: [{ finish_reason: 'tool_calls', message: { content: null, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'totales', arguments: '{"desde":"2026-01-01","hasta":"2026-01-31"}' } }] } }], usage: { prompt_tokens: 100, completion_tokens: 20 } }
+      : { choices: [{ finish_reason: 'stop', message: { content: 'Has ahorrado.' } }], usage: { prompt_tokens: 200, completion_tokens: 30 } }) };
+  };
+  const r = await preguntar({ L, clave: 'sk-proj-x', modelo: 'gpt-6-luna', mensajes: [{ role: 'user', content: '¿Cómo fue enero?' }], fetchFn });
+  assert.equal(r.texto, 'Has ahorrado.'); assert.deepEqual(r.uso, { entrada: 300, salida: 50 });
+  assert.equal(vistos[0].url, 'https://api.openai.com/v1/chat/completions'); assert.equal(vistos[0].h.authorization, 'Bearer sk-proj-x'); assert.equal(vistos[0].h['x-api-key'], undefined);
+  assert.equal(vistos[0].b.messages[0].role, 'system'); assert.equal(vistos[0].b.tools[0].type, 'function'); assert.ok(vistos[0].b.tools[0].function.parameters);
+  const m = vistos[1].b.messages; assert.equal(m.at(-2).tool_calls[0].id, 'c1'); assert.equal(m.at(-1).role, 'tool'); assert.equal(m.at(-1).tool_call_id, 'c1');
+  assert.equal(JSON.parse(m.at(-1).content).ingresos, iaTotales(L, { desde: '2026-01-01', hasta: '2026-01-31' }).ingresos);
+  // ficha forzada (apuntar con una frase) y errores
+  const a = await interpretarApunte(L, 'cena 23', { clave: 'sk-proj-x', modelo: 'gpt-6-luna', hoy: '2026-01-31', fetchFn: async (u, o) => { const b = JSON.parse(o.body); assert.deepEqual(b.tool_choice, { type: 'function', function: { name: 'apunte' } }); return { ok: true, status: 200, json: async () => ({ choices: [{ message: { tool_calls: [{ id: 'c', function: { name: 'apunte', arguments: '{"tipo":"gasto","importe":23,"concepto":"Cena","fecha":"2026-01-31","banco":"5721"}' } }] } }], usage: {} }) }; } });
+  assert.equal(a.apunte.importe, 23); assert.equal(a.apunte.banco, '5721');
+  await assert.rejects(preguntar({ L, clave: 'sk-x', modelo: 'm', mensajes: [], fetchFn: async () => ({ ok: false, status: 429, json: async () => ({ error: { message: 'You exceeded your current quota', code: 'insufficient_quota' } }) }) }), /límite de uso|no tiene saldo/);
+  assert.deepEqual(deOpenAI({ choices: [{ message: { tool_calls: [{ id: 'z', function: { name: 'saldos', arguments: 'no es json' } }] } }] }).content[0].input, {});
+  assert.equal(aOpenAI({ model: 'm', system: 's', max_tokens: 300, messages: [{ role: 'user', content: 'hola' }] }).max_completion_tokens, 4000);
+  // modelos de OpenAI: solo los de texto y, por defecto, el barato
+  const ls = await cargarModelos('sk-proj-x', async () => ({ ok: true, status: 200, json: async () => ({ data: [{ id: 'gpt-6-sol', created: 1790000000 }, { id: 'gpt-6-luna', created: 1780000000 }, { id: 'gpt-image-2', created: 1795000000 }, { id: 'whisper-1', created: 1 }] }) }));
+  assert.deepEqual(ls.map((x) => x.id), ['gpt-6-sol', 'gpt-6-luna']); assert.equal(modeloPorDefecto(ls, 'openai'), 'gpt-6-luna'); assert.equal(modeloPorDefecto([], 'openai'), 'gpt-6-luna');
 });

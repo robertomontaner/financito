@@ -702,7 +702,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 68; // la misma que CACHE en sw.js
+const VERSION = 69; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
@@ -2765,7 +2765,7 @@ function viewAjustes() {
       <button class="btn block" id="impcl">Importar con ayuda de Claude (Excel, capturas…)</button>
       <label class="btn block" for="imp">Importar archivo de Financito (JSON)</label><input type="file" id="imp" accept=".json,application/json" hidden></div>
     <h2>Asistente con IA</h2>
-    <div class="card stack"><p class="small muted" style="margin:0">${iaClave() ? `Activado · modelo ${esc(iaModelo())}. Sale el botón ✨ abajo a la derecha.` : 'Sin activar. Pon tu clave de la API de Anthropic para preguntar por tus números, apuntar con una frase y recibir propuestas en el importador.'}</p>
+    <div class="card stack"><p class="small muted" style="margin:0">${iaClave() ? `Activado · modelo ${esc(iaModelo())}. Sale el botón ✨ abajo a la derecha.` : 'Sin activar. Pon tu clave de la API (de Anthropic o de OpenAI) para preguntar por tus números, apuntar con una frase y recibir propuestas en el importador.'}</p>
       <button class="btn block" id="iaaj">${iaClave() ? 'Cambiar clave o modelo' : 'Activar con mi clave'}</button>${iaClave() ? '<a class="btn block" href="#/ia">Abrir el asistente</a>' : ''}</div>
     <h2>Revisar y probar</h2>
     <div class="card stack">

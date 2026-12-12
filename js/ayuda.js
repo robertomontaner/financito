@@ -74,20 +74,20 @@ export const GUIAS = [
     <li><strong>Desde un extracto</strong> (Trade Republic o MyInvestor): junta las compras de cada fondo o acción; puedes ver cada compra, descartar las que no sean y corregir antes de añadir.</li></ul>
     <p>No toca tu contabilidad. Para que tu patrimonio refleje lo que valen, usa el cierre de saldos con tu cuenta de inversión.</p>` },
   { id: 'ia', e: '✨', t: 'Asistente con IA', html: `
-    <p>Opcional. Usa los modelos de Claude con <strong>tu propia clave</strong>; sin ella, el resto de la app funciona igual.</p>
+    <p>Opcional. Funciona con <strong>tu propia clave</strong> de Anthropic (Claude) o de OpenAI (GPT); sin ella, el resto de la app funciona igual.</p>
     ${fig('asistente', 'El asistente: preguntas sobre tus números')}
     <p><strong>Activarlo:</strong></p>
-    <ol><li>Crea una cuenta en console.anthropic.com, añade saldo (con unos pocos dólares hay para mucho) y pon un límite de gasto mensual.</li>
+    <ol><li>Crea una cuenta en console.anthropic.com (Claude) o usa la de platform.openai.com (GPT), con algo de saldo (con unos pocos dólares hay para mucho) y un límite de gasto mensual. La suscripción de ChatGPT o de Claude no vale: tiene que ser saldo de la API.</li>
     <li>Crea una clave de API solo para Financito.</li>
-    <li>En <a href="#/ajustes">Ajustes → Datos → Asistente con IA</a>, pégala. Se elige solo el modelo Haiku más reciente (el barato); puedes cambiarlo.</li></ol>
+    <li>En <a href="#/ajustes">Ajustes → Datos → Asistente con IA</a>, pégala. Financito reconoce de quién es y elige solo el modelo barato más reciente; puedes cambiarlo. Para pasar de un proveedor a otro, pega la otra clave.</li></ol>
     <p><strong>Qué hace:</strong></p>
     <ul><li><strong>Preguntas sobre tus números</strong> (botón ✨ abajo a la derecha): comparar periodos, cuánto gastas en algo, «¿me lo puedo permitir?», que te explique el mes. Las cuentas las hace Financito; la IA las busca y te las cuenta.</li>
     <li><strong>Apuntar con una frase</strong>: «✨ Dímelo» en Apuntar. Rellena el formulario y tú pulsas Guardar.</li>
     <li><strong>Importador</strong>: propone categoría para lo que la app no reconoce. Tú validas.</li></ul>
     <p><strong>Lo que conviene saber:</strong></p>
     <ul><li>La clave se guarda en tu hoja privada de Google, no en la app. No sale en las copias que descargas.</li>
-    <li>Tu pregunta y los datos necesarios para responderla se envían a Anthropic.</li>
-    <li>Coste orientativo con Haiku: un apunte, una centésima de céntimo; una pregunta, décimas de céntimo. Cada vez te dice los tokens usados.</li>
+    <li>Tu pregunta y los datos necesarios para responderla se envían al proveedor de tu clave (Anthropic u OpenAI).</li>
+    <li>Coste orientativo con el modelo barato: un apunte, una centésima de céntimo; una pregunta, décimas de céntimo. Cada vez te dice los tokens usados.</li>
     <li>Puede equivocarse al interpretar; por eso nunca guarda nada sola. No es un asesor financiero.</li></ul>` },
   { id: 'seguridad', e: '🛟', t: 'Copias, modo pruebas y sin conexión', html: `
     <ul><li><strong>Dónde están tus datos</strong>: en una hoja de Google Sheets tuya y privada. Financito no tiene servidor propio.</li>

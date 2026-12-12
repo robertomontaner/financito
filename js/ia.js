@@ -1,4 +1,5 @@
-// Asistente con IA (ruta #/ia). Sin servidor: la llamada sale del navegador a la API de Anthropic con la clave del usuario,
+// Asistente con IA (ruta #/ia). Sin servidor: la llamada sale del navegador a la API de Anthropic (Claude) o de OpenAI (GPT) con la clave del usuario;
+// el proveedor se deduce de la clave (las de Anthropic empiezan por «sk-ant-»). Por dentro todo habla el formato de Anthropic y `llamar` lo traduce si hace falta. La clave está
 // guardada en su hoja privada (Config `ia_clave`), nunca en el repositorio.
 // La IA no hace cuentas con datos en bruto: pide lo que necesita con «herramientas» y Financito lo calcula (funciones puras de abajo).
 import { round2, num, todayISO, ym, kindOf, esAj, AJ_REV, truthy } from './model.js';
@@ -6,24 +7,33 @@ import { round2, num, todayISO, ym, kindOf, esAj, AJ_REV, truthy } from './model
 let C = null;
 export function initIA(ctx) { C = ctx; }
 
-const MODELO_BASE = 'claude-haiku-5-5';
+const MODELO_BASE = { anthropic: 'claude-haiku-5-5', openai: 'gpt-6-luna' };
+export const proveedor = (clave) => (/^sk-ant-/.test(String(clave || '')) ? 'anthropic' : 'openai');
+export const PROV_NOMBRE = { anthropic: 'Anthropic', openai: 'OpenAI' };
 const LS_MODELOS = 'ia_modelos';
 // Precios orientativos en dólares por millón de tokens [entrada, salida], por familia (vistos en 12/2026; el precio bueno está en la consola de la API)
-const PRECIOS = { haiku: [0.10, 0.50], sonnet: [2, 10] };
+const PRECIOS = { haiku: [0.10, 0.50], sonnet: [2, 10], luna: [0.10, 0.50] };
 export function costeAprox(modelo, uso) { const p = Object.entries(PRECIOS).find(([k]) => String(modelo).includes(k))?.[1]; return p ? (uso.entrada * p[0] + uso.salida * p[1]) / 1e6 : null; }
 const costeTxt = (modelo, uso) => { const c = costeAprox(modelo, uso); return c === null ? '' : ` · unos ${(c * 100).toLocaleString('es-ES', { maximumFractionDigits: c * 100 < 0.1 ? 3 : 2 })} céntimos de dólar`; };
-const cabeceras = (clave) => ({ 'content-type': 'application/json', 'x-api-key': clave, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' });
-// modelos que ofrece la clave del usuario, del más nuevo al más viejo
+const cabeceras = (clave) => (proveedor(clave) === 'openai' ? { 'content-type': 'application/json', authorization: `Bearer ${clave}` }
+  : { 'content-type': 'application/json', 'x-api-key': clave, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' });
+const errorApi = (status, msg, modelo) => Object.assign(new Error(status === 401 ? 'La clave de la API no es válida.' : /insufficient_quota|credit|billing/i.test(msg) ? 'Tu cuenta de la API no tiene saldo.' : status === 429 ? 'Has llegado al límite de uso de tu clave. Prueba en un rato.' : status === 404 && modelo ? `El modelo «${modelo}» no existe para tu clave. Cámbialo en los ajustes del asistente.` : `La API ha respondido: ${msg}`), { status });
+// modelos que ofrece la clave del usuario, del más nuevo al más viejo (en OpenAI, solo los de texto)
 export async function cargarModelos(clave, fetchFn = fetch) {
-  const res = await fetchFn('https://api.anthropic.com/v1/models?limit=100', { headers: cabeceras(clave) }); const data = await res.json().catch(() => ({}));
+  const oa = proveedor(clave) === 'openai';
+  const res = await fetchFn(oa ? 'https://api.openai.com/v1/models' : 'https://api.anthropic.com/v1/models?limit=100', { headers: cabeceras(clave) }); const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(res.status === 401 ? 'La clave de la API no es válida.' : `No he podido cargar los modelos (${data?.error?.message || res.status})`);
-  return (data.data || []).map((m) => ({ id: m.id, nombre: m.display_name || m.id, creado: m.created_at || '' })).sort((a, b) => String(b.creado).localeCompare(String(a.creado)));
+  const ls = (data.data || []).map((m) => ({ id: m.id, nombre: m.display_name || m.id, creado: oa ? String(m.created || 0).padStart(12, '0') : m.created_at || '' }));
+  return (oa ? ls.filter((m) => /^gpt-/.test(m.id) && !/audio|image|realtime|transcribe|tts|embed|search|live|codex/.test(m.id)) : ls).sort((a, b) => String(b.creado).localeCompare(String(a.creado)));
 }
-// por defecto, el Haiku más reciente de la lista
-export const modeloPorDefecto = (lista) => (lista || []).find((m) => /haiku/i.test(m.id))?.id || MODELO_BASE;
+// por defecto, el modelo barato más reciente de la lista: Haiku en Anthropic; en OpenAI, «luna» y, si no, un «mini» o «nano»
+export function modeloPorDefecto(lista, prov = 'anthropic') {
+  const ls = lista || []; const busca = (re) => ls.find((m) => re.test(m.id))?.id;
+  return (prov === 'openai' ? busca(/luna/i) || busca(/mini|nano/i) || ls[0]?.id : busca(/haiku/i)) || MODELO_BASE[prov];
+}
 const modelosGuardados = () => { try { return JSON.parse(localStorage.getItem(LS_MODELOS) || '[]'); } catch { return []; } };
 export const iaClave = () => String(C.S.libro.config.ia_clave || '').trim();
-export const iaModelo = () => String(C.S.libro.config.ia_modelo || '') || modeloPorDefecto(modelosGuardados());
+export const iaModelo = () => String(C.S.libro.config.ia_modelo || '') || modeloPorDefecto(modelosGuardados(), proveedor(iaClave()));
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const okFecha = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
 
@@ -142,15 +152,32 @@ CÓMO ESTÁN LOS DATOS
 // =====================================================================
 // 2. Conversación con la API (bucle de herramientas)
 // =====================================================================
+// Una llamada al modelo. `cuerpo` va en formato Anthropic y la respuesta vuelve en ese formato, sea cual sea el proveedor.
 async function llamar({ clave, cuerpo, fetchFn = fetch }) {
-  const res = await fetchFn('https://api.anthropic.com/v1/messages', { method: 'POST', headers: cabeceras(clave), body: JSON.stringify(cuerpo) });
+  const oa = proveedor(clave) === 'openai';
+  const res = await fetchFn(oa ? 'https://api.openai.com/v1/chat/completions' : 'https://api.anthropic.com/v1/messages', { method: 'POST', headers: cabeceras(clave), body: JSON.stringify(oa ? aOpenAI(cuerpo) : cuerpo) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const msg = data?.error?.message || `Error ${res.status}`;
-    const e = new Error(res.status === 401 ? 'La clave de la API no es válida.' : res.status === 429 ? 'Has llegado al límite de uso de tu clave. Prueba en un rato.' : res.status === 404 ? `El modelo «${cuerpo.model}» no existe para tu clave. Cámbialo en los ajustes del asistente.` : /credit|billing/i.test(msg) ? 'Tu cuenta de la API no tiene saldo.' : `La API ha respondido: ${msg}`);
-    e.status = res.status; throw e;
+  if (!res.ok) throw errorApi(res.status, data?.error?.message || `Error ${res.status}`, cuerpo.model);
+  return oa ? deOpenAI(data) : data;
+}
+// traducción al formato de OpenAI (Chat Completions) y vuelta
+export function aOpenAI(c) {
+  const messages = [{ role: 'system', content: c.system }];
+  for (const m of c.messages) {
+    if (typeof m.content === 'string') { messages.push({ role: m.role, content: m.content }); continue; }
+    if (m.role === 'user') { for (const b of m.content) messages.push(b.type === 'tool_result' ? { role: 'tool', tool_call_id: b.tool_use_id, content: b.content } : { role: 'user', content: b.text || '' }); continue; }
+    const usos = m.content.filter((b) => b.type === 'tool_use'); const txt = m.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+    messages.push({ role: 'assistant', content: txt || null, ...(usos.length ? { tool_calls: usos.map((u) => ({ id: u.id, type: 'function', function: { name: u.name, arguments: JSON.stringify(u.input || {}) } })) } : {}) });
   }
-  return data;
+  return { model: c.model, messages, max_completion_tokens: Math.max(4000, c.max_tokens * 3), // margen: algunos modelos gastan tokens en razonar antes de contestar
+    tools: (c.tools || []).map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })),
+    ...(c.tool_choice ? { tool_choice: { type: 'function', function: { name: c.tool_choice.name } } } : {}) };
+}
+export function deOpenAI(d) {
+  const m = d.choices?.[0]?.message || {}; const content = [];
+  if (m.content) content.push({ type: 'text', text: m.content });
+  for (const t of m.tool_calls || []) { let input = {}; try { input = JSON.parse(t.function?.arguments || '{}'); } catch { /* argumentos mal formados: se llama sin ellos */ } content.push({ type: 'tool_use', id: t.id, name: t.function?.name, input }); }
+  return { content, stop_reason: (m.tool_calls || []).length ? 'tool_use' : 'end_turn', usage: { input_tokens: d.usage?.prompt_tokens || 0, output_tokens: d.usage?.completion_tokens || 0 } };
 }
 // una sola llamada que obliga a la IA a contestar rellenando una ficha (herramienta forzada)
 async function ficha({ clave, modelo, system, texto, tool, fetchFn, max_tokens = 1200 }) {
@@ -250,7 +277,7 @@ export function viewIA() {
           <div class="ia-sug">${SUGERENCIAS.map((s) => `<button type="button" data-sug="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`}
         ${st.ocupado ? `<div class="ia-msg ia"><p class="muted">… ${esc(st.estado || 'pensando')}</p></div>` : ''}</div>
       <form class="ia-form" id="iaform"><textarea id="iatxt" rows="2" placeholder="Escribe tu pregunta…" ${st.ocupado ? 'disabled' : ''}></textarea><button class="btn primary" ${st.ocupado ? 'disabled' : ''}>Enviar</button></form>
-      <p class="small muted" style="margin-top:6px">Tu pregunta y los datos necesarios para responderla se envían a Anthropic con tu clave. ${st.uso.entrada ? `Esta conversación: ${C.fmt(st.uso.entrada + st.uso.salida, 0)} tokens${costeTxt(modelo(), st.uso)} (aprox.).` : ''}</p></div>`;
+      <p class="small muted" style="margin-top:6px">Tu pregunta y los datos necesarios para responderla se envían a ${PROV_NOMBRE[proveedor(clave())]} con tu clave. ${st.uso.entrada ? `Esta conversación: ${C.fmt(st.uso.entrada + st.uso.salida, 0)} tokens${costeTxt(modelo(), st.uso)} (aprox.).` : ''}</p></div>`;
     const chat = $('#iachat'); chat.scrollTop = chat.scrollHeight;
     $('#iacfg').onclick = () => configIA(() => viewIA(), true);
     if ($('#ianew')) $('#ianew').onclick = () => { S.ia = null; viewIA(); };
@@ -283,17 +310,17 @@ export function configIA(luego, siempre = false) {
   C.formModal({
     title: 'Asistente con IA',
     fields: [
-      { key: 'ia_clave', label: 'Clave de la API de Anthropic', placeholder: 'sk-ant-…', hint: 'Se guarda en tu hoja privada de Google (pestaña Config), no en el código de la app. Créala en console.anthropic.com, solo para Financito y con un límite de gasto mensual bajo. Déjala vacía para quitarla.' },
-      { key: 'ia_modelo', label: 'Modelo', type: 'select', options: opciones(lista), hint: lista.length ? 'Lista cargada de tu clave. Por defecto, el Haiku más reciente (el más barato).' : 'Al guardar la clave se carga la lista de modelos disponibles y se elige el Haiku más reciente.' },
+      { key: 'ia_clave', label: 'Clave de la API (Anthropic u OpenAI)', placeholder: 'sk-…', hint: 'Vale una clave de Anthropic (Claude, console.anthropic.com) o de OpenAI (GPT, platform.openai.com); Financito sabe cuál es por cómo empieza. Se guarda en tu hoja privada de Google (pestaña Config), no en el código de la app. Créala solo para Financito y con un límite de gasto bajo. Para cambiar de una a otra, pega la nueva. Déjala vacía para quitarla.' },
+      { key: 'ia_modelo', label: 'Modelo', type: 'select', options: opciones(lista), hint: lista.length ? 'Lista cargada de tu clave. Por defecto, el modelo barato más reciente.' : 'Al guardar la clave se carga la lista de modelos disponibles y se elige el barato más reciente.' },
     ],
     values: { ia_clave: iaClave(), ia_modelo: actual }, saveLabel: 'Guardar',
     extra: iaClave() ? '<button type="button" class="btn sm" id="iamods" style="margin-bottom:10px">↻ Actualizar la lista de modelos</button>' : '',
     onSave: async (d) => {
       const k = String(d.ia_clave || '').trim(); const nueva = k !== iaClave();
-      if (k && !/^sk-ant-/.test(k)) throw new Error('Esa clave no parece de Anthropic: empieza por «sk-ant-»');
+      if (k && !/^sk-/.test(k)) throw new Error('Eso no parece una clave de API: las de Anthropic y OpenAI empiezan por «sk-»');
       let mod = d.ia_modelo;
       if (k && (nueva || !modelosGuardados().length)) { // primera vez: se cargan los modelos y se elige el Haiku más reciente
-        try { const ls = await cargarModelos(k); localStorage.setItem(LS_MODELOS, JSON.stringify(ls)); if (nueva || !C.S.libro.config.ia_modelo) mod = modeloPorDefecto(ls); } catch (e) { if (/no es válida/.test(e.message)) throw e; }
+        try { const ls = await cargarModelos(k); localStorage.setItem(LS_MODELOS, JSON.stringify(ls)); if (nueva || !C.S.libro.config.ia_modelo) mod = modeloPorDefecto(ls, proveedor(k)); } catch (e) { if (/no es válida/.test(e.message)) throw e; if (nueva) mod = MODELO_BASE[proveedor(k)]; } // sin lista (p. ej. sin red): el modelo barato conocido de ese proveedor
       }
       if (nueva) await C.setConfig('ia_clave', k);
       if (mod !== String(C.S.libro.config.ia_modelo || '')) await C.setConfig('ia_modelo', mod);
