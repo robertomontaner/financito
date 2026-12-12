@@ -482,9 +482,16 @@ function abrirConfirmar() {
     $$('[data-ok]', m).forEach((b) => { b.onclick = async () => { const r = rowOf(b.dataset.ok); try { await liquidar([r]); } catch (e) { fail(e); return; } save([{ ...r, confirmado: 1 }]); }; });
     $$('[data-no]', m).forEach((b) => { b.onclick = () => save([{ ...rowOf(b.dataset.no), borrado: 1 }]); });
     $$('[data-ed]', m).forEach((b) => { b.onclick = () => { const r = rowOf(b.dataset.ed);
-      formModal({ title: r.concepto, fields: [{ key: 'importe', label: 'Importe real €', type: 'number', required: true }, { key: 'fecha', label: 'Fecha real', type: 'date', required: true }],
-        values: { importe: r.importe, fecha: r.fecha }, saveLabel: 'Guardar y confirmar',
-        onSave: async (d) => { await S.store.update('Diario', [{ ...r, ...d, importe: round2(num(d.importe)), confirmado: 1 }]); await reload(); } }); }; });
+      // pendiente de pago o de cobro: ✎ cambia el importe y dice qué día pasó por el banco; el gasto o ingreso se queda en su fecha y se liquida con la del pago
+      const pdte = r.haber === CTA.pagar || r.debe === CTA.cobrar;
+      formModal({ title: r.concepto, fields: [{ key: 'importe', label: 'Importe real €', type: 'number', required: true }, { key: 'fecha', label: pdte ? (r.haber === CTA.pagar ? 'Día en que lo pagaste' : 'Día en que lo cobraste') : 'Fecha real', type: 'date', required: true }],
+        values: { importe: r.importe, fecha: pdte ? todayISO() : r.fecha }, saveLabel: pdte ? (r.haber === CTA.pagar ? 'Guardar y dar por pagado' : 'Guardar y dar por cobrado') : 'Guardar y confirmar',
+        onSave: async (d) => {
+          const imp = round2(num(d.importe));
+          if (pdte) { const nr = { ...r, importe: imp, confirmado: 1 }; const q = L.liquidacion(nr, d.fecha);
+            if (q) { await asegurarCuentas(CTA.cobrar, CTA.pagar); await S.store.add('Diario', [{ ...newEntry(q), origen: q.origen, confirmado: 1 }]); }
+            await S.store.update('Diario', [nr]); } else await S.store.update('Diario', [{ ...r, ...d, importe: imp, confirmado: 1 }]);
+          await reload(); } }); }; });
     $('#cfall', m)?.addEventListener('click', async () => { try { await liquidar(list.map((r) => rowOf(r.id))); } catch (e) { fail(e); return; } save(list.map((r) => ({ ...rowOf(r.id), confirmado: 1 }))); });
     const recRow = (id) => (L.db.Recordatorios || []).find((x) => String(x.id) === String(id));
     const saveRec = async (row) => { try { await S.store.update('Recordatorios', [row]); await reload(); closeModal(); render(); if (avisos()) abrirConfirmar(); } catch (e) { fail(e); } };
@@ -705,7 +712,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 82; // la misma que CACHE en sw.js
+const VERSION = 83; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
