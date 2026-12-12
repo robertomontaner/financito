@@ -327,7 +327,9 @@ export function viewIA() {
     // El chat ocupa lo que queda de pantalla entre la cabecera y la caja de escribir. Con el teclado del móvil abierto la pantalla útil encoge:
     // se recalcula para que el último mensaje siga a la vista encima de la caja.
     const ajustar = () => {
-      if (!chat.isConnected) return; const vv = window.visualViewport; const alto = vv ? vv.height : window.innerHeight; const teclado = vv ? window.innerHeight - vv.height > 120 : false;
+      if (!chat.isConnected) return; const vv = window.visualViewport;
+      // con la caja enfocada, el navegador desplaza la página para enseñarla y la vista se queda descolocada: se vuelve arriba y se encoge el chat en su lugar
+      if (document.activeElement === $('#iatxt') && (window.scrollY > 0 || (vv && vv.offsetTop > 0))) window.scrollTo(0, 0); const alto = vv ? vv.height : window.innerHeight; const teclado = vv ? window.innerHeight - vv.height > 120 : false;
       const nav = document.querySelector('#nav'); const barra = !teclado && nav && !nav.hidden ? nav.getBoundingClientRect().height : 0;
       const debajo = $('#iaform').getBoundingClientRect().height + (teclado ? 14 : ($('#ianota')?.getBoundingClientRect().height || 0) + 30);
       chat.style.maxHeight = `${Math.max(110, Math.round(alto - Math.max(0, chat.getBoundingClientRect().top - (vv ? vv.offsetTop : 0)) - debajo - barra))}px`;
@@ -335,7 +337,9 @@ export function viewIA() {
     };
     if (S.iaAjuste) { window.visualViewport?.removeEventListener('resize', S.iaAjuste); window.removeEventListener('resize', S.iaAjuste); }
     S.iaAjuste = ajustar; window.visualViewport?.addEventListener('resize', ajustar); window.addEventListener('resize', ajustar);
-    ajustar(); $('#iatxt').addEventListener('focus', () => setTimeout(ajustar, 350));
+    ajustar();
+    const alEnfocar = () => [0, 120, 350, 700].forEach((ms) => setTimeout(ajustar, ms)); // el teclado tarda en abrirse y el navegador desplaza la página en varios pasos
+    $('#iatxt').addEventListener('focus', alEnfocar); $('#iatxt').addEventListener('blur', () => setTimeout(ajustar, 200));
     const mic = $('#iamic');
     if (mic) mic.onclick = () => {
       const rec = new R(); rec.lang = 'es-ES'; rec.interimResults = false; mic.textContent = '🔴';
