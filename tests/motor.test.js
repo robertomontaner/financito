@@ -275,3 +275,9 @@ test('previsión de gastos: base por categoría y ajuste de la IA', async () => 
   assert.equal(r.categorias.find((c) => c.codigo === '600').previsto_ia, 700); assert.equal(r.categorias.find((c) => c.codigo === '620').previsto_ia, null, 'una cifra imposible no se usa');
   assert.equal(r.total_ia, round2(700 + r.categorias.filter((c) => c.codigo !== '600').reduce((t, c) => t + c.previsto_por_media, 0))); assert.equal(r.comentario, 'Todo normal.');
 });
+
+test('previsión: un fijo ya apuntado este mes con fecha posterior a hoy cuenta como pagado', () => {
+  const L = libro({ diario: [...base(), mov('2026-02-15', 'Mamá', '620', '5701', 250)] });
+  const m = basePrevision(L, { horizonte: 'mes', base: '3m', hoy: '2026-02-10' }).categorias.find((c) => c.codigo === '620');
+  assert.equal(m.gastado_este_mes, 250); assert.equal(m.previsto_por_media, 0);
+});

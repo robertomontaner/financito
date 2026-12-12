@@ -313,6 +313,7 @@ export function viewIA() {
   const { S, $, $$, esc, view } = C; const L = S.libro;
   const st = (S.ia ??= { chat: [], hist: [], uso: { entrada: 0, salida: 0 }, ocupado: false, estado: '' });
   const clave = iaClave; const modelo = iaModelo;
+  const R = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition); // dictado del navegador: no gasta tokens
   const pinta = () => {
     view().innerHTML = `<div class="ia">
       <div class="row between" style="gap:8px;margin-bottom:8px"><span class="small muted">${clave() ? `Con tu clave · ${esc((modelosGuardados().find((m) => m.id === modelo()) || { nombre: modelo() }).nombre)}` : 'Aún sin clave de la API'}</span>
@@ -320,9 +321,28 @@ export function viewIA() {
       <div class="ia-chat" id="iachat">${st.chat.length ? st.chat.map((m) => `<div class="ia-msg ${m.rol}">${m.rol === 'yo' ? `<p>${esc(m.texto)}</p>` : m.rol === 'error' ? `<p>⚠️ ${esc(m.texto)}</p>` : aHtml(m.texto)}</div>`).join('') : `<div class="ia-vacio"><div class="t">Pregúntame por tus números</div><div class="small muted">Las cuentas las hace Financito; yo las busco, las comparo y te las cuento.</div>
           <div class="ia-sug">${SUGERENCIAS.map((s) => `<button type="button" data-sug="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`}
         ${st.ocupado ? `<div class="ia-msg ia"><p class="muted">… ${esc(st.estado || 'pensando')}</p></div>` : ''}</div>
-      <form class="ia-form" id="iaform"><textarea id="iatxt" rows="2" placeholder="Escribe tu pregunta…" ${st.ocupado ? 'disabled' : ''}></textarea><button class="btn primary" ${st.ocupado ? 'disabled' : ''}>Enviar</button></form>
-      <p class="small muted" style="margin-top:6px">Tu pregunta y los datos necesarios para responderla se envían a ${PROV_NOMBRE[proveedor(clave())]} con tu clave. ${st.uso.entrada ? `Esta conversación: ${C.fmt(st.uso.entrada + st.uso.salida, 0)} tokens${costeTxt(modelo(), st.uso)} (aprox.).` : ''}</p></div>`;
-    const chat = $('#iachat'); chat.scrollTop = chat.scrollHeight;
+      <form class="ia-form" id="iaform"><textarea id="iatxt" rows="2" placeholder="Escribe${R ? ' o dicta' : ''} tu pregunta…" ${st.ocupado ? 'disabled' : ''}></textarea>${R ? `<button type="button" class="btn ia-mic" id="iamic" aria-label="Dictar la pregunta" ${st.ocupado ? 'disabled' : ''}>🎤</button>` : ''}<button class="btn primary ia-send" ${st.ocupado ? 'disabled' : ''}>Enviar</button></form>
+      <p class="small muted" id="ianota" style="margin-top:6px">Tu pregunta y los datos necesarios para responderla se envían a ${PROV_NOMBRE[proveedor(clave())]} con tu clave. ${st.uso.entrada ? `Esta conversación: ${C.fmt(st.uso.entrada + st.uso.salida, 0)} tokens${costeTxt(modelo(), st.uso)} (aprox.).` : ''}</p></div>`;
+    const chat = $('#iachat');
+    // El chat ocupa lo que queda de pantalla entre la cabecera y la caja de escribir. Con el teclado del móvil abierto la pantalla útil encoge:
+    // se recalcula para que el último mensaje siga a la vista encima de la caja.
+    const ajustar = () => {
+      if (!chat.isConnected) return; const vv = window.visualViewport; const alto = vv ? vv.height : window.innerHeight; const teclado = vv ? window.innerHeight - vv.height > 120 : false;
+      const nav = document.querySelector('#nav'); const barra = !teclado && nav && !nav.hidden ? nav.getBoundingClientRect().height : 0;
+      const debajo = $('#iaform').getBoundingClientRect().height + (teclado ? 14 : ($('#ianota')?.getBoundingClientRect().height || 0) + 30);
+      chat.style.maxHeight = `${Math.max(110, Math.round(alto - Math.max(0, chat.getBoundingClientRect().top - (vv ? vv.offsetTop : 0)) - debajo - barra))}px`;
+      chat.scrollTop = chat.scrollHeight;
+    };
+    if (S.iaAjuste) { window.visualViewport?.removeEventListener('resize', S.iaAjuste); window.removeEventListener('resize', S.iaAjuste); }
+    S.iaAjuste = ajustar; window.visualViewport?.addEventListener('resize', ajustar); window.addEventListener('resize', ajustar);
+    ajustar(); $('#iatxt').addEventListener('focus', () => setTimeout(ajustar, 350));
+    const mic = $('#iamic');
+    if (mic) mic.onclick = () => {
+      const rec = new R(); rec.lang = 'es-ES'; rec.interimResults = false; mic.textContent = '🔴';
+      rec.onresult = (ev) => { const t = ev.results[0][0].transcript; if (t) enviar(t); };
+      rec.onerror = () => C.toast('No te he oído. Prueba otra vez o escríbelo.'); rec.onend = () => { if (mic.isConnected) mic.textContent = '🎤'; };
+      try { rec.start(); } catch { mic.textContent = '🎤'; }
+    };
     $('#iacfg').onclick = () => configIA(() => viewIA(), true);
     if ($('#ianew')) $('#ianew').onclick = () => { S.ia = null; viewIA(); };
     $$('[data-sug]').forEach((b) => { b.onclick = () => enviar(b.dataset.sug); });

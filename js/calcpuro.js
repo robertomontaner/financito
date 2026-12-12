@@ -109,7 +109,7 @@ export function basePrevision(L, { horizonte = 'mes', base = '3m', hoy = todayIS
       if (r.clase === 'imprevisto') { if (meses.includes(m)) impBase += v; continue; }
       const c = de(code);
       if (meses.includes(m)) c.por_mes[m] = round2((c.por_mes[m] || 0) + v);
-      if (m === mes && r.fecha <= hoy) c.gastado_este_mes += v;
+      if (m === mes) c.gastado_este_mes += v; // todo lo apuntado en el mes, también lo que lleva una fecha posterior a hoy (automáticos ya generados), igual que la PyG
       if (m >= periodoPasado[0] && m <= periodoPasado[1]) c.pasado += v;
     }
   }
