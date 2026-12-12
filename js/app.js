@@ -712,7 +712,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 83; // la misma que CACHE en sw.js
+const VERSION = 84; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
@@ -759,7 +759,7 @@ function viewInicio() {
   `;
   $$('[data-inf]').forEach((a) => a.addEventListener('click', () => { S.informe = a.dataset.inf; }));
   $('#cobromd')?.addEventListener('click', cobrarMeDeben);
-  $$('[data-bell]').forEach((x) => { x.onclick = abrirConfirmar; });
+  $$('[data-bell]').forEach((x) => { x.onclick = () => { S.apuntar = 'pendientes'; location.hash = '#/apuntar'; }; }); // «Pendiente de pago/cobro» lleva a Apuntar → Pendientes
   $$('[data-ajgo]').forEach((a) => a.addEventListener('click', () => { S.ajTab = a.dataset.ajgo; S.ajSec = null; LS.set('aj_tab', S.ajTab); }));
   $$('[data-cta]').forEach((li) => { li.onclick = () => { S.diario = { ...S.diario, cuenta: li.dataset.cta, mes: '', q: '' }; location.hash = '#/diario'; }; });
   $('#goap')?.addEventListener('click', apertura);
@@ -788,11 +788,61 @@ function bindRowItems(root = view()) {
 }
 
 // ---------------- APUNTAR ----------------
+// id, nombre y nombre corto (el del móvil: las seis caben en dos filas, sin deslizar)
 const PLANTILLAS = [
-  ['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['traspaso', 'Traspaso'], ['activo', 'Compra de activo'], ['libre', 'Asiento libre'],
+  ['gasto', 'Gasto', 'Gasto'], ['ingreso', 'Ingreso', 'Ingreso'], ['traspaso', 'Traspaso', 'Traspaso'], ['pendientes', 'Pendientes', 'Pendientes'], ['activo', 'Compra de activo', 'Activo'], ['libre', 'Asiento libre', 'Libre'],
 ];
+// lo que está apuntado como gasto o ingreso pero aún no ha pasado por el banco (411 por pagar, 431 por cobrar), venza cuando venza
+const pendientesAbiertos = (L) => L.activeRows.filter((r) => !truthy(r.confirmado) && (r.haber === CTA.pagar || r.debe === CTA.cobrar))
+  .sort((a, b) => (/^pdte:/.test(a.origen || '') ? a.origen.split(':')[1] : a.fecha).localeCompare(/^pdte:/.test(b.origen || '') ? b.origen.split(':')[1] : b.fecha));
+const apTabsHtml = (t, L) => { const n = pendientesAbiertos(L).length + (Math.abs(round2(L.balanceToDate(CTA.meDeben))) >= 0.01 ? 1 : 0);
+  return `<div class="calc-tabs" role="tablist">${PLANTILLAS.map(([k, l, c]) => `<button role="tab" data-t="${k}" class="${k === t ? 'on' : ''}" aria-label="${esc(l)}"><span class="largo">${esc(l)}</span><span class="corto">${esc(c)}</span>${k === 'pendientes' && n ? ` <span class="tab-n">${n}</span>` : ''}</button>`).join('')}</div>`; };
+const bindApTabs = () => $$('.calc-tabs [data-t]').forEach((b) => { b.onclick = () => { S.apuntar = b.dataset.t; viewApuntar(); }; });
+
+// Apuntar → Pendientes: todo lo que queda por pagar, por cobrar y lo que te deben, en un sitio, para liquidarlo cuando se quiera (también antes de que venza).
+function viewPendientes() {
+  const L = S.libro; const rows = pendientesAbiertos(L); const pagar = rows.filter((r) => r.haber === CTA.pagar); const cobrar = rows.filter((r) => r.debe === CTA.cobrar);
+  const md = round2(L.balanceToDate(CTA.meDeben)); const suma = (rs) => round2(rs.reduce((t, r) => t + Number(r.importe || 0), 0));
+  const bancoDe = (r) => { const q = L.liquidacion(r); return q ? (r.haber === CTA.pagar ? q.haber : q.debe) : L.principal; };
+  const vence = (r) => (/^pdte:/.test(r.origen || '') ? r.origen.split(':')[1] : '');
+  const li = (r) => { const v = vence(r); const tarde = v && v < todayISO(); const esPago = r.haber === CTA.pagar;
+    return `<li><span class="pk-ic">${emojiFor(L.byCode[esPago ? r.debe : r.haber])}</span>
+      <div class="grow"><div class="t">${esc(r.concepto)}</div><div class="s">${v ? `<span class="${tarde ? 'neg' : ''}">${tarde ? 'venció' : 'vence'} el ${esc(shortDate(v))}</span>` : `apuntado el ${esc(shortDate(r.fecha))}`} · ${esPago ? 'sale de' : 'entra en'} ${esc(L.nombre(bancoDe(r)))}</div></div>
+      <div class="amount ${esPago ? '' : 'pos'}">${eur(r.importe)}</div>
+      <div class="cf-btns"><button class="btn sm primary" data-liq="${esc(r.id)}" title="${esPago ? 'Pagado hoy, tal cual' : 'Cobrado hoy, tal cual'}">✓</button><button class="btn sm" data-liqed="${esc(r.id)}" title="Otro importe, otro día u otro banco">✎</button></div></li>`; };
+  // saldo de las cuentas puente que no corresponde a ninguna fila abierta (p. ej. pendientes confirmados sin liquidar en versiones anteriores)
+  const sueltoP = round2(Math.abs(round2(L.balanceToDate(CTA.pagar))) - suma(pagar)); const sueltoC = round2(round2(L.balanceToDate(CTA.cobrar)) - suma(cobrar));
+  const bloque = (titulo, rs, vacio) => `<h2>${titulo}${rs.length ? ` <span class="small muted" style="font-weight:400">· ${eur(suma(rs))}</span>` : ''}</h2><div class="card">${rs.length ? `<ul class="list cf-list">${rs.map(li).join('')}</ul>` : `<div class="empty small">${vacio}</div>`}</div>`;
+  view().innerHTML = `${apTabsHtml('pendientes', L)}
+    <div class="flow" style="margin-top:12px">ℹ Lo que ya cuenta como gasto o ingreso pero aún no ha pasado por el banco. ✓ lo liquida hoy tal cual; ✎ si fue otro importe, otro día u otro banco. No hace falta esperar al vencimiento.</div>
+    ${bloque('Por pagar', pagar, 'Nada pendiente de pago.')}
+    ${Math.abs(sueltoP) >= 0.01 ? `<p class="small muted" style="margin:6px 2px 0">Además, «Pendiente de pago» tiene ${eur(sueltoP)} que no corresponden a ninguna de estas filas. <a href="#/diario" id="pdmayorp">Ver sus movimientos</a></p>` : ''}
+    ${bloque('Por cobrar', cobrar, 'Nada pendiente de cobro.')}
+    ${Math.abs(sueltoC) >= 0.01 ? `<p class="small muted" style="margin:6px 2px 0">Además, «Pendiente de cobro» tiene ${eur(sueltoC)} que no corresponden a ninguna de estas filas. <a href="#/diario" id="pdmayorc">Ver sus movimientos</a></p>` : ''}
+    ${Math.abs(md) >= 0.01 ? `<h2>Te deben</h2><div class="card"><ul class="list"><li><span class="pk-ic">🤝</span><div class="grow"><div class="t">De gastos compartidos</div><div class="s">lo que pagaste tú por otros</div></div><span class="amount">${eur(md)}</span><button class="btn sm primary" id="cobromd">Me lo han devuelto</button></li></ul></div>` : ''}
+    <p class="small muted" style="margin-top:12px">Para apuntar algo como pendiente: en Gasto o Ingreso, «¿Aún no lo has pagado/cobrado?».</p>`;
+  bindApTabs();
+  const rowOf = (id) => L.rows.find((x) => String(x.id) === String(id));
+  // liquida una fila: crea el pago o cobro (fecha y banco dados) y marca la fila como confirmada, con el importe real si cambió
+  const liquidar = async (r, { importe = r.importe, fecha = todayISO(), banco } = {}) => {
+    const nr = { ...r, importe: round2(num(importe)), confirmado: 1 }; const q = L.liquidacion(nr, fecha);
+    if (q) { if (banco) { if (nr.haber === CTA.pagar) q.haber = banco; else q.debe = banco; } await asegurarCuentas(CTA.cobrar, CTA.pagar); await S.store.add('Diario', [{ ...newEntry(q), origen: q.origen, confirmado: 1 }]); }
+    await S.store.update('Diario', [nr]); await reload();
+  };
+  $$('[data-liq]').forEach((b) => { b.onclick = async () => { const r = rowOf(b.dataset.liq); b.disabled = true; try { await liquidar(r); toast(r.haber === CTA.pagar ? 'Pagado' : 'Cobrado'); if (location.hash === '#/apuntar') viewApuntar(); } catch (e) { b.disabled = false; fail(e); } }; });
+  $$('[data-liqed]').forEach((b) => { b.onclick = () => { const r = rowOf(b.dataset.liqed); const esPago = r.haber === CTA.pagar;
+    formModal({ title: r.concepto, saveLabel: esPago ? 'Dar por pagado' : 'Dar por cobrado',
+      extra: `<p class="small muted" style="margin-top:-4px">El ${esPago ? 'gasto' : 'ingreso'} se queda en su fecha (${esc(shortDate(r.fecha))}); aquí pones cómo pasó por el banco.</p>`,
+      fields: [{ key: 'importe', label: 'Importe real €', type: 'number', required: true }, { key: 'fecha', label: esPago ? 'Día en que lo pagas' : 'Día en que lo cobras', type: 'date', required: true }, { key: 'banco', label: esPago ? 'Sale de' : 'Entra en', type: 'account', filter: isMoney, required: true }],
+      values: { importe: r.importe, fecha: todayISO(), banco: bancoDe(r) },
+      onSave: async (d) => { await liquidar(r, d); } }); }; });
+  $('#cobromd')?.addEventListener('click', cobrarMeDeben);
+  const alMayor = (code) => (e) => { e.preventDefault(); S.movTab = 'mayor'; S.mayorCuenta = code; location.hash = '#/diario'; };
+  $('#pdmayorp')?.addEventListener('click', alMayor(CTA.pagar)); $('#pdmayorc')?.addEventListener('click', alMayor(CTA.cobrar));
+}
 function viewApuntar() {
   const t = S.apuntar; const L = S.libro; S.verCodigos = t === 'libre';
+  if (t === 'pendientes') { viewPendientes(); return; }
   const last = (k, def) => LS.get(`last_${t}_${k}`) || def;
   // cuenta de pago más usada en los últimos movimientos (si no, Mediolanum o la primera de tesorería)
   const freq = {}; L.activeRows.slice(-200).forEach((r) => { if (L.byCode[r.haber] && isTes(L.byCode[r.haber])) freq[r.haber] = (freq[r.haber] || 0) + 1; });
@@ -851,13 +901,13 @@ function viewApuntar() {
       <div class="two">${fecha}<div class="field"><label class="lbl" for="f_clase">Clase</label><select id="f_clase" name="clase">${Object.entries(CLASES).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select></div></div>${notas}`;
   }
 
-  view().innerHTML = `<div class="seg" role="tablist">${PLANTILLAS.map(([k, l]) => `<button role="tab" data-t="${k}" class="${k === t ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>
+  view().innerHTML = `${apTabsHtml(t, L)}
     <div class="flow" style="margin-top:12px">ℹ ${esc(flows[t])}</div>
-    ${['gasto', 'ingreso', 'traspaso'].includes(t) && S.store.kind !== 'offline' ? `<form class="dimelo" id="dimelo"><input id="dimtxt" placeholder="✨ Dímelo: «ayer 23 € de cena con la Revolut»" autocomplete="off" aria-label="Apuntar con una frase">${window.SpeechRecognition || window.webkitSpeechRecognition ? '<button type="button" class="btn sm" id="dimmic" aria-label="Dictar">🎤</button>' : ''}<button class="btn sm">Rellenar</button></form><div class="small muted" id="dimnota" style="margin:-4px 2px 8px" hidden></div>` : ''}
+    ${['gasto', 'ingreso', 'traspaso'].includes(t) && S.store.kind !== 'offline' ? `<form class="dimelo" id="dimelo"><input id="dimtxt" placeholder="✨ Dímelo: «ayer 23 € de cena con la Revolut»" autocomplete="off" aria-label="Apuntar con una frase">${window.SpeechRecognition || window.webkitSpeechRecognition ? '<button type="button" class="btn sm" id="dimmic" aria-label="Dictar">🎤</button>' : ''}<button class="btn sm">Rellenar</button></form><div class="small muted" id="dimnota" style="margin:-4px 2px 8px" hidden></div><hr class="ap-sep">` : ''}
     ${t === 'gasto' || t === 'ingreso' ? '<div id="habit"></div>' : ''}
     <form id="apunte" novalidate>${body}<button class="btn primary block" type="submit">Guardar</button></form>`;
 
-  $$('.seg button').forEach((b) => { b.onclick = () => { S.apuntar = b.dataset.t; viewApuntar(); }; });
+  bindApTabs();
   const form = $('#apunte');
   bindPickers(form);
   $('#devmitad')?.addEventListener('click', () => { const v = round2(num(form.elements.importe.value) / 2); if (v) form.elements.devuelven.value = String(v).replace('.', ','); });

@@ -26,7 +26,8 @@ export const GUIAS = [
     <p><strong>Casos especiales (en gasto):</strong></p>
     <ul><li><strong>Imprevisto</strong>: algo excepcional (una avería). Cuenta como gasto, pero aparte, para no estropearte la lectura del mes normal.</li>
     <li><strong>¿Lo compartes?</strong>: si pagas tú y te devolverán una parte. Como gasto cuenta solo lo tuyo; el resto sale en Inicio como «Te deben».</li>
-    <li><strong>¿Aún no lo has pagado?</strong>: cuenta ya como gasto, pero no baja el banco hasta la fecha que digas.</li></ul>
+    <li><strong>¿Aún no lo has pagado?</strong>: cuenta ya como gasto, pero no baja el banco hasta que lo des por pagado.</li>
+    <li><strong>Pendientes</strong> (pestaña de Apuntar): todo lo que te queda por pagar, por cobrar y lo que te deben. ✓ lo liquida hoy; ✎ si fue otro importe, otro día u otro banco. Puedes hacerlo antes de que venza.</li></ul>
     <p>Tras guardar sale «Deshacer» unos segundos. Para corregir algo más tarde, tócalo en Movimientos.</p>` },
   { id: 'mes', e: '🗓️', t: 'Mes: el plan de tu dinero', html: `
     <p>En <a href="#/mes">Mes</a> decides qué haces con lo que entra: cuánto esperas ingresar, tus gastos fijos, cuánto apartas a cada cuenta («sobres») y cuánto ahorras o inviertes.</p>
@@ -100,7 +101,7 @@ export const GUIAS = [
     <li><strong>Dos dispositivos</strong>: si cambias algo en uno mientras el otro está abierto, Financito avisa en vez de pisarlo.</li></ul>` },
   { id: 'calc', e: '🧮', t: 'Calculadoras', html: `
     <p>En Inicio → <a href="#/calc">Calculadoras</a>: ¿me lo puedo permitir?, filtro anti-compra impulsiva, amortizar hipoteca o invertir, interés compuesto, libertad financiera y previsión de gastos. Parten de tus datos, pero no escriben nada en tu hoja.</p>
-    <p><strong>Previsión de gastos:</strong> eliges qué prever (lo que queda de mes, este mes y los dos siguientes, o lo que queda de año) y en qué basarte (los 3 últimos meses, este año, los 12 últimos o todo). Debajo puedes <strong>sumar los mismos meses de otros años</strong> tocando uno o varios años: diciembre tendrá en cuenta también cómo fueron esos diciembres. Con «Solo los mismos meses de otros años», cuentan solo los años que marques. Financito te da lo que falta por gastar en cada categoría «por tu media»; con la IA activada, un botón le pide que lo afine mirando el ritmo del mes, la tendencia y la época del año. Es una estimación.</p>` },
+    <p><strong>Previsión de gastos:</strong> eliges qué prever (lo que queda de mes, este mes y los dos siguientes, o lo que queda de año) y en qué basarte (los 3 últimos meses, este año, los 12 últimos o todo). Debajo puedes <strong>basarte también en los mismos meses de otros años</strong> tocando uno o varios años: diciembre tendrá en cuenta también cómo fueron esos diciembres. Con «Solo los mismos meses de otros años», cuentan solo los años que marques. Financito te da lo que falta por gastar en cada categoría «por tu media»; con la IA activada, un botón le pide que lo afine mirando el ritmo del mes, la tendencia y la época del año. Es una estimación.</p>` },
 ];
 
 const norm = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();

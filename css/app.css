@@ -809,3 +809,6 @@ body.ia-full .topbar, body.ia-full #nav, body.ia-full #prueba-bar, body.ia-full 
 .prev-anios button { border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 999px; padding: 7px 14px; font: inherit; font-size: 13.5px; cursor: pointer; }
 .prev-anios button.on { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }
 @media (max-width: 599px) { .prev-t { width: 100%; table-layout: auto; } .prev-t th { white-space: normal; line-height: 1.2; vertical-align: bottom; font-size: 11.5px; } .prev-t td, .prev-t th { padding-left: 6px; padding-right: 6px; } .prev-t td:first-child { white-space: normal; overflow-wrap: break-word; } }
+.tab-n { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 999px; background: #c0392b; color: #fff; font-size: 11px; line-height: 18px; text-align: center; vertical-align: 1px; }
+.calc-tabs button.on .tab-n { background: var(--surface); color: var(--accent); }
+.ap-sep { border: 0; border-top: 1px solid var(--line); margin: 4px 0 14px; }
