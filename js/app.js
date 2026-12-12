@@ -530,6 +530,8 @@ function render() {
   $('#bell').onclick = abrirConfirmar;
   view().classList.toggle('wide', ['graficos', 'informes', 'inversiones', 'importar', 'calc'].includes(r));
   view().classList.toggle('cols', ['inicio', 'mes', 'ajustes'].includes(r));
+  if (r !== 'ia') S.iaVolver = location.hash || '#/inicio'; // a dónde vuelve «‹ Salir» del asistente
+  document.body.classList.toggle('ia-full', r === 'ia'); // el asistente va a pantalla completa, sin cabecera ni barra
   (ROUTES[r] || viewInicio)();
   // botón flotante del asistente: solo con la IA activada (hay clave), pequeño, encima de la barra de abajo; no sale dentro del propio asistente
   let fab = $('#ia-fab'); const conIA = !!iaClave() && r !== 'ia';
@@ -702,7 +704,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 75; // la misma que CACHE en sw.js
+const VERSION = 76; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {

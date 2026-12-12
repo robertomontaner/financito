@@ -85,6 +85,7 @@ export const GUIAS = [
     <li><strong>Apuntar con una frase</strong>: «✨ Dímelo» en Apuntar. Rellena el formulario y tú pulsas Guardar.</li>
     <li><strong>Importador</strong>: propone categoría para lo que la app no reconoce. Tú validas.</li>
     <li><strong>Previsión de gastos</strong> (en Calculadoras): estima lo que te falta por gastar en cada categoría.</li></ul>
+    <p>El asistente se abre <strong>a pantalla completa</strong>: el chat ocupa todo, la caja de escribir (y el micrófono) queda siempre abajo y sales con «‹ Salir», arriba a la izquierda.</p>
     <p><strong>Lo que conviene saber:</strong></p>
     <ul><li>La clave se guarda en tu hoja privada de Google, no en la app. No sale en las copias que descargas.</li>
     <li>Tu pregunta y los datos necesarios para responderla se envían al proveedor de tu clave (Anthropic u OpenAI).</li>

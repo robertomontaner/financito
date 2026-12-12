@@ -315,31 +315,30 @@ export function viewIA() {
   const clave = iaClave; const modelo = iaModelo;
   const R = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition); // dictado del navegador: no gasta tokens
   const pinta = () => {
-    view().innerHTML = `<div class="ia">
-      <div class="row between" style="gap:8px;margin-bottom:8px"><span class="small muted">${clave() ? `Con tu clave · ${esc((modelosGuardados().find((m) => m.id === modelo()) || { nombre: modelo() }).nombre)}` : 'Aún sin clave de la API'}</span>
-        <span class="row" style="gap:6px">${st.chat.length ? '<button class="btn sm" id="ianew">Nueva conversación</button>' : ''}<button class="btn sm" id="iacfg" aria-label="Ajustes del asistente">⚙</button></span></div>
+    // Pantalla completa (decisión del usuario): sin cabecera ni barra de la app; arriba, «‹» para salir; el chat ocupa todo y la caja de escribir queda siempre abajo.
+    view().innerHTML = `<div class="ia" id="iafull"><div class="ia-in">
+      <div class="ia-top"><button class="btn sm ia-salir" id="iasalir" aria-label="Salir del asistente">‹ Salir</button><span class="small muted grow ia-modelo">${clave() ? esc((modelosGuardados().find((m) => m.id === modelo()) || { nombre: modelo() }).nombre) : 'Sin clave de la API'}</span>
+        ${st.chat.length ? '<button class="btn sm" id="ianew">Nueva</button>' : ''}<button class="btn sm" id="iacfg" aria-label="Ajustes del asistente">⚙</button></div>
       <div class="ia-chat" id="iachat">${st.chat.length ? st.chat.map((m) => `<div class="ia-msg ${m.rol}">${m.rol === 'yo' ? `<p>${esc(m.texto)}</p>` : m.rol === 'error' ? `<p>⚠️ ${esc(m.texto)}</p>` : aHtml(m.texto)}</div>`).join('') : `<div class="ia-vacio"><div class="t">Pregúntame por tus números</div><div class="small muted">Las cuentas las hace Financito; yo las busco, las comparo y te las cuento.</div>
           <div class="ia-sug">${SUGERENCIAS.map((s) => `<button type="button" data-sug="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`}
-        ${st.ocupado ? `<div class="ia-msg ia"><p class="muted">… ${esc(st.estado || 'pensando')}</p></div>` : ''}</div>
-      <form class="ia-form" id="iaform"><textarea id="iatxt" rows="2" placeholder="Escribe${R ? ' o dicta' : ''} tu pregunta…" ${st.ocupado ? 'disabled' : ''}></textarea>${R ? `<button type="button" class="btn ia-mic" id="iamic" aria-label="Dictar la pregunta" ${st.ocupado ? 'disabled' : ''}>🎤</button>` : ''}<button class="btn primary ia-send" ${st.ocupado ? 'disabled' : ''}>Enviar</button></form>
-      <p class="small muted" id="ianota" style="margin-top:6px">Tu pregunta y los datos necesarios para responderla se envían a ${PROV_NOMBRE[proveedor(clave())]} con tu clave. ${st.uso.entrada ? `Esta conversación: ${C.fmt(st.uso.entrada + st.uso.salida, 0)} tokens${costeTxt(modelo(), st.uso)} (aprox.).` : ''}</p></div>`;
-    const chat = $('#iachat');
-    // El chat ocupa lo que queda de pantalla entre la cabecera y la caja de escribir. Con el teclado del móvil abierto la pantalla útil encoge:
-    // se recalcula para que el último mensaje siga a la vista encima de la caja.
+        ${st.ocupado ? `<div class="ia-msg ia"><p class="muted">… ${esc(st.estado || 'pensando')}</p></div>` : ''}
+        <p class="ia-nota" id="ianota">Tu pregunta y los datos necesarios para responderla se envían a ${PROV_NOMBRE[proveedor(clave())]} con tu clave. ${st.uso.entrada ? `Esta conversación: ${C.fmt(st.uso.entrada + st.uso.salida, 0)} tokens${costeTxt(modelo(), st.uso)} (aprox.).` : ''}</p></div>
+      <form class="ia-form" id="iaform"><textarea id="iatxt" rows="1" placeholder="Tu pregunta…" ${st.ocupado ? 'disabled' : ''}></textarea>${R ? `<button type="button" class="btn ia-mic" id="iamic" aria-label="Dictar la pregunta" ${st.ocupado ? 'disabled' : ''}>🎤</button>` : ''}<button class="btn primary ia-send" ${st.ocupado ? 'disabled' : ''}>Enviar</button></form></div></div>`;
+    const chat = $('#iachat'); const caja = $('#iafull'); const txt = $('#iatxt');
+    // La pantalla del chat mide lo que mide la parte visible (con el teclado del móvil abierto, lo que queda encima de él) y la sigue si el navegador la desplaza.
     const ajustar = () => {
-      if (!chat.isConnected) return; const vv = window.visualViewport;
-      // con la caja enfocada, el navegador desplaza la página para enseñarla y la vista se queda descolocada: se vuelve arriba y se encoge el chat en su lugar
-      if (document.activeElement === $('#iatxt') && (window.scrollY > 0 || (vv && vv.offsetTop > 0))) window.scrollTo(0, 0); const alto = vv ? vv.height : window.innerHeight; const teclado = vv ? window.innerHeight - vv.height > 120 : false;
-      const nav = document.querySelector('#nav'); const barra = !teclado && nav && !nav.hidden ? nav.getBoundingClientRect().height : 0;
-      const debajo = $('#iaform').getBoundingClientRect().height + (teclado ? 14 : ($('#ianota')?.getBoundingClientRect().height || 0) + 30);
-      chat.style.maxHeight = `${Math.max(110, Math.round(alto - Math.max(0, chat.getBoundingClientRect().top - (vv ? vv.offsetTop : 0)) - debajo - barra))}px`;
+      if (!caja.isConnected) return; const vv = window.visualViewport;
+      caja.style.height = `${Math.round(vv ? vv.height : window.innerHeight)}px`; caja.style.top = `${Math.round(vv ? vv.offsetTop : 0)}px`;
       chat.scrollTop = chat.scrollHeight;
     };
-    if (S.iaAjuste) { window.visualViewport?.removeEventListener('resize', S.iaAjuste); window.removeEventListener('resize', S.iaAjuste); }
-    S.iaAjuste = ajustar; window.visualViewport?.addEventListener('resize', ajustar); window.addEventListener('resize', ajustar);
+    if (S.iaAjuste) { window.visualViewport?.removeEventListener('resize', S.iaAjuste); window.visualViewport?.removeEventListener('scroll', S.iaAjuste); window.removeEventListener('resize', S.iaAjuste); }
+    S.iaAjuste = ajustar; window.visualViewport?.addEventListener('resize', ajustar); window.visualViewport?.addEventListener('scroll', ajustar); window.addEventListener('resize', ajustar);
     ajustar();
-    const alEnfocar = () => [0, 120, 350, 700].forEach((ms) => setTimeout(ajustar, ms)); // el teclado tarda en abrirse y el navegador desplaza la página en varios pasos
-    $('#iatxt').addEventListener('focus', alEnfocar); $('#iatxt').addEventListener('blur', () => setTimeout(ajustar, 200));
+    txt.addEventListener('focus', () => [0, 150, 400, 800].forEach((ms) => setTimeout(ajustar, ms))); // el teclado tarda en abrirse
+    // la caja crece con el texto hasta unas 5 líneas; a partir de ahí, se desplaza por dentro
+    const crecer = () => { txt.style.height = 'auto'; txt.style.height = `${Math.min(132, txt.scrollHeight + 2)}px`; chat.scrollTop = chat.scrollHeight; };
+    txt.addEventListener('input', crecer); crecer();
+    $('#iasalir').onclick = () => { location.hash = S.iaVolver && S.iaVolver !== '#/ia' ? S.iaVolver : '#/inicio'; };
     const mic = $('#iamic');
     if (mic) mic.onclick = () => {
       const rec = new R(); rec.lang = 'es-ES'; rec.interimResults = false; mic.textContent = '🔴';
