@@ -183,6 +183,8 @@ Las líneas son aproximadas. Busca por el nombre de la función.
   - **Mes = caja.** El reparto son traspasos desde la cuenta principal y no tocan la PyG.
   - **Informes = contable.** El diario pasa al mayor; la PyG sale de los grupos 6 y 7, y el balance de los grupos 1 a 5.
 
+**Móvil, regla fija (v87, pedido del usuario: «el scroll horizontal es lo peor»):** en pantallas táctiles todo campo de formulario va a 16 px o más (por debajo, el iPhone amplía la página al enfocarlo y la deja desplazada a lo ancho) y `html, body` llevan `overflow-x: clip`. Al añadir un campo o una pantalla, comprueba a 320-375 px que nada desborda.
+
 ## Cómo probar
 
 **Pruebas automáticas del motor** (`npm test` = `node --test tests/*.test.js`, Node 22, sin dependencias): `tests/libro.js` monta un libro inventado con fechas fijas; `motor.test.js` (saldos, PyG sin ajustes, aplicación del ahorro, balance, inversiones, salud, automáticos, pendientes, gastos compartidos, previsión), `importar.test.js` (conciliar, reimportar sin duplicar, conceptos, revisión), `inversiones.test.js` (posiciones desde extractos de bróker) y `store.test.js` (conflicto al guardar, con una hoja simulada). **Hay que pasarlas antes de cada push** y añadir una prueba cuando se toque un cálculo; GitHub las ejecuta en cada push (`.github/workflows/pruebas.yml`). `package.json` solo existe para esto (`"type": "module"`).
