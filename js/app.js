@@ -6,7 +6,7 @@ import { initCalc, viewCalc } from './calc.js';
 import { initAyuda, viewAyuda } from './ayuda.js';
 import { initIA, viewIA, interpretarApunte, iaClave, iaModelo, configIA, costeTxt, preverGastos } from './ia.js';
 import {
-  Libro, TABLES, CLASES, uid, round2, num, truthy, todayISO, ym, addMonths, eur, fmt, MESES, mesLargo, normDate, cuadroPrestamo, participacion, pad, kindOf, KIND_LABEL, CTA, CTA_DEF, displayGroup, nextCode, lastDay, monthsBetween,
+  Libro, TABLES, AJ_REV, CLASES, uid, round2, num, truthy, todayISO, ym, addMonths, eur, fmt, MESES, mesLargo, normDate, cuadroPrestamo, participacion, pad, kindOf, KIND_LABEL, CTA, CTA_DEF, displayGroup, nextCode, lastDay, monthsBetween,
 } from './model.js';
 import { initImport, viewImportar, abrirImportar, loadXLSX, reglasImp, reglasTxt, aprendido, readFile, parseCSV } from './importar.js';
 import { operacionesDeTabla, posiciones, cruzar, filaInversion, BROKERS } from './invext.js';
@@ -712,7 +712,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 87; // la misma que CACHE en sw.js
+const VERSION = 88; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
@@ -1633,14 +1633,30 @@ const APL = [
 // «Tus inversiones»: sitio fijo, siempre aparte del ahorro, en PyG, Gráficos y Reporte
 function invEvolHtml(from, to, label, { compacto = false } = {}) {
   const L = S.libro; const e = L.invEvol(from, to); if (!e) return '';
-  const pct = e.ini + Math.max(0, e.aportado) > 0 ? e.variacion / (e.ini + Math.max(0, e.aportado)) : null;
+  const base = (x) => x.ini + Math.max(0, x.aportado); const pctDe = (x) => (base(x) > 0 ? x.variacion / base(x) : null);
+  const pct = pctDe(e);
   const sg = (v) => `${v > 0 ? '+' : ''}${eur(v, 0)}`;
   const paso = (l, v, c = '') => `<div class="ie-paso"><span class="small muted">${l}</span><strong class="${c}">${v}</strong></div>`;
-  const det = !compacto && e.cuentas.length > 1 ? `<details class="small" style="margin-top:8px"><summary class="muted">Por cuenta</summary><table class="ie-t"><tr><th></th><th>Valían</th><th>Metido</th><th>Mercado</th><th>Valen</th></tr>${e.cuentas.map((x) => `<tr><td>${emojiFor(L.byCode[x.code])} ${esc(x.nombre)}</td><td>${eur(x.ini, 0)}</td><td>${sg(x.aportado)}</td><td class="${cls(x.variacion)}">${sg(x.variacion)}</td><td>${eur(x.fin, 0)}</td></tr>`).join('')}</table></details>` : '';
-  return `<div class="${compacto ? 'r-box' : 'card'} ie"><${compacto ? 'h2' : 'h3 style="margin:0 0 2px"'}>Tus inversiones ${esc(label)}</${compacto ? 'h2' : 'h3'}>
-    <p class="small muted" style="margin:0 0 8px">Aparte del ahorro: no es ingreso ni gasto, pero conviene verlo.</p>
-    <div class="ie-flow">${paso('Valían', eur(e.ini, 0))}<span class="ie-op">${e.aportado >= 0 ? '+' : '−'}</span>${paso(e.aportado >= 0 ? 'Has metido' : 'Has sacado', eur(Math.abs(e.aportado), 0))}<span class="ie-op">${e.variacion >= 0 ? '+' : '−'}</span>${paso('El mercado', `${eur(Math.abs(e.variacion), 0)}${pct !== null ? ` <small>(${e.variacion >= 0 ? '+' : '−'}${fmt(Math.abs(pct) * 100, 1)} %)</small>` : ''}`, cls(e.variacion))}<span class="ie-op">=</span>${paso('Valen', eur(e.fin, 0))}</div>${det}
-    ${!compacto ? '<p class="small muted" style="margin:8px 0 0">«El mercado» es lo que apuntas como revalorización en el cierre de saldos: entre cierre y cierre no se mueve.</p>' : ''}</div>`;
+  const flujo = `<div class="ie-flow">${paso('Valían', eur(e.ini, 0))}<span class="ie-op">${e.aportado >= 0 ? '+' : '−'}</span>${paso(e.aportado >= 0 ? 'Has metido' : 'Has sacado', eur(Math.abs(e.aportado), 0))}<span class="ie-op">${e.variacion >= 0 ? '+' : '−'}</span>${paso('El mercado', `${eur(Math.abs(e.variacion), 0)}${pct !== null ? ` <small>(${e.variacion >= 0 ? '+' : '−'}${fmt(Math.abs(pct) * 100, 1)} %)</small>` : ''}`, cls(e.variacion))}<span class="ie-op">=</span>${paso('Valen', eur(e.fin, 0))}</div>`;
+  if (compacto) return `<div class="r-box ie"><h2>Tus inversiones ${esc(label)}</h2><p class="small muted" style="margin:0 0 8px">Aparte del ahorro: no es ingreso ni gasto, pero conviene verlo.</p>${flujo}</div>`;
+  // En pantalla, con la misma forma que «Qué has hecho con tu ahorro» (pedido del usuario): una fila por inversión con lo que ha subido o bajado,
+  // y al tocarla, los cambios de valor apuntados. El total es la «variación de inversiones» que la PyG enseña aparte.
+  const movs = (code) => L.balRows.filter((r) => r.fecha >= from && r.fecha <= to && r.clase !== 'apertura' && ((r.debe === code && ['gasto', 'ingreso'].includes(L.tipo(r.haber))) || (r.haber === code && ['gasto', 'ingreso'].includes(L.tipo(r.debe)))))
+    .map((r) => ({ fecha: r.fecha, concepto: r.concepto, v: r.debe === code ? r.importe : -r.importe })).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const filas = [...e.cuentas].sort((a, b) => Math.abs(b.variacion) - Math.abs(a.variacion)); const max = Math.max(...filas.map((x) => Math.abs(x.variacion)), 1);
+  // lo mismo, sacado de la PyG (663/763), para comprobar que cuadra
+  const enPyG = round2(L.activeRows.filter((r) => r.fecha >= from && r.fecha <= to).reduce((t, r) => t + (AJ_REV.has(r.haber) ? r.importe : 0) - (AJ_REV.has(r.debe) ? r.importe : 0), 0));
+  const cuadra = Math.abs(enPyG - e.variacion) < 0.01;
+  return `<div class="card apl ie"><div class="row between"><h3 style="margin:0;min-width:0">Cómo han ido tus inversiones ${esc(label)}</h3><strong class="${cls(e.variacion)}" style="white-space:nowrap">${sg(e.variacion)}</strong></div>
+    <p class="small muted" style="margin:4px 0 10px">Aparte del ahorro: no es ingreso ni gasto tuyo, es lo que ha hecho el mercado con lo que tienes invertido.</p>
+    ${flujo}
+    <div style="margin-top:10px">${filas.map((x) => { const v = x.variacion; const pc = pctDe(x); const d = movs(x.code);
+      return `<details class="apl-row"><summary><span class="apl-name">${emojiFor(L.byCode[x.code])} ${esc(x.nombre)}<small>valían ${eur(x.ini, 0)}${Math.abs(x.aportado) > 0.5 ? ` · ${x.aportado > 0 ? 'metido' : 'sacado'} ${eur(Math.abs(x.aportado), 0)}` : ''} · valen ${eur(x.fin, 0)}</small></span>
+        <span class="apl-bar"><span class="apl-fill ${v < 0 ? 'neg' : ''}" style="width:${Math.abs(v) > 0.004 ? Math.max(2, (Math.abs(v) / max) * 100) : 0}%"></span></span>
+        <span class="apl-v ${v < 0 ? 'neg' : ''}">${Math.abs(v) > 0.004 ? sg(v) : '—'}</span><span class="apl-pct">${pc !== null && Math.abs(v) > 0.004 ? `${v > 0 ? '+' : '−'}${fmt(Math.abs(pc) * 100, 1)} %` : ''}</span></summary>
+        <ul class="apl-det">${d.length ? d.map((m) => `<li><span>${esc(shortDate(m.fecha))} · ${esc(m.concepto)}</span><span class="${m.v < 0 ? 'neg' : ''}">${m.v > 0 ? '+' : ''}${eur(m.v, 0)}</span></li>`).join('') : '<li><span>Sin cambios de valor apuntados en este periodo.</span><span></span></li>'}</ul></details>`; }).join('')}</div>
+    <div class="apl-tot"><span>${cuadra ? 'Total = variación de la PyG' : 'Total'}</span><span style="white-space:nowrap">${sg(e.variacion)}${cuadra ? ' <b class="pos">✓</b>' : ''}</span></div>
+    <p class="small muted" style="margin:8px 0 0">El valor solo cambia cuando lo actualizas en el cierre de saldos: entre cierre y cierre no se mueve.${cuadra ? '' : ` En la PyG salen ${eur(enPyG, 0)} porque parte se apuntó contra otra categoría.`}</p></div>`;
 }
 function aplicacionHtml(from, to, label) {
   const L = S.libro; const a = L.aplicacion(from, to); const inv = L.invertido(from, to);
