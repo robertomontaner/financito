@@ -22,7 +22,7 @@ const AYUDA = {
   ahorro: 'Lo que apartas cada mes antes de gastar.',
   variables: 'Lo que decides mes a mes: ocio, compras, regalos…',
 };
-const AYUDA_TIPO = { ingreso: 'Cuenta como ingreso.', necesidad: 'Cuenta como necesidad (gasto fijo).', ahorro: 'Cuenta como ahorro.', personal: 'Cuenta como gasto personal (variable).' };
+const AYUDA_TIPO = { ingreso: 'Cuenta como ingresos.', necesidad: 'Cuenta como gasto fijo.', ahorro: 'Cuenta como ahorro.', personal: 'Cuenta como gasto variable.' };
 const ICONO_TIPO = Object.fromEntries(SIMU_TIPOS.map(([k, , ic]) => [k, ic]));
 const ORDEN_TIPO = ['ingreso', 'necesidad', 'ahorro', 'personal'];
 // Categorías: mientras no se toque ninguna, valen las de partida (no hay filas); al renombrar, borrar o añadir, se guardan todas como filas `_blq`
@@ -153,7 +153,7 @@ export function viewSimu(C, el) {
     C.formModal({
       title: cat ? 'Categoría' : 'Nueva categoría', saveLabel: cat ? 'Guardar' : 'Añadir',
       fields: [{ key: 'nombre', label: 'Nombre', required: true, placeholder: 'Proyectos, Viajes, Hijos…' },
-        { key: 'tipo', label: 'Cuenta como…', type: 'select', options: SIMU_TIPOS.map(([v, l]) => [v, l]), hint: 'Decide dónde suma: en el resultado y en la regla 50 / 30 / 20.' }],
+        { key: 'tipo', label: 'Tipo', type: 'select', options: SIMU_TIPOS.map(([v, l]) => [v, l]), hint: 'Decide dónde suma. En la regla 50 / 30 / 20, el gasto fijo son las necesidades y el variable, el gasto personal.' }],
       values: { nombre: cat?.nombre || '', tipo: cat?.tipo || 'personal' },
       extra: cat ? `<p class="small muted" style="margin-top:-4px">Las categorías son las mismas en todos tus escenarios.${usos ? ` Esta tiene ${usos} ${usos === 1 ? 'línea' : 'líneas'}; si la borras, se borran con ella.` : ''}</p>` : '',
       onSave: async (d) => {

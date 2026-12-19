@@ -150,7 +150,8 @@ export function basePrevision(L, { horizonte = 'mes', base = '3m', anios = 3, in
 // Categorías (bloques) de partida: id, nombre, icono y tipo. El usuario puede renombrarlas, borrarlas o añadir más; lo que manda en las cuentas es el `tipo`:
 // ingreso (lo que entra) · necesidad (fijos: cuentan como «necesidades» en el 50/30/20) · ahorro (lo que se aparta) · personal (variables: «gasto personal»).
 export const SIMU_BLOQUES = [['ingresos', 'Ingresos', '💶', 'ingreso'], ['casa', 'Aporte a casa', '🏠', 'necesidad'], ['propias', 'Necesidades propias', '🧾', 'necesidad'], ['ahorro', 'Ahorro', '🐖', 'ahorro'], ['variables', 'Variables', '🎈', 'personal']];
-export const SIMU_TIPOS = [['ingreso', 'Ingresos', '💶'], ['necesidad', 'Necesidades (gasto fijo)', '🧾'], ['ahorro', 'Ahorro', '🐖'], ['personal', 'Gasto personal (variable)', '🎈']];
+// nombres que ve el usuario (los pidió así, sin «necesidades» ni «gasto personal»); las claves internas no cambian
+export const SIMU_TIPOS = [['ingreso', 'Ingresos', '💶'], ['necesidad', 'Gasto fijo', '🧾'], ['personal', 'Gasto variable', '🎈'], ['ahorro', 'Ahorro', '🐖']];
 const BLOQUES_DEF = SIMU_BLOQUES.map(([id, nombre, icono, tipo]) => ({ id, nombre, icono, tipo }));
 export const SIMU_PERIODOS = [['mensual', 'Mensual', 1], ['trimestral', 'Trimestral', 3], ['semestral', 'Semestral', 6], ['anual', 'Anual', 12]];
 const mesesDe = (p) => (SIMU_PERIODOS.find(([k]) => k === p) || SIMU_PERIODOS[0])[2];
