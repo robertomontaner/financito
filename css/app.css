@@ -899,3 +899,4 @@ table.rep.pyg th.xcol { color: #fff; }
 .sm-sug { display: flex; flex-wrap: wrap; gap: 6px; } .sm-sug button { border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 999px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; }
 table.rep.sm-cmp td:first-child, table.rep.sm-cmp th:first-child { max-width: 40vw; }
 @media (max-width: 599px) { table.rep.sm-cmp th, table.rep.sm-cmp td { padding: 6px 6px; font-size: 12.5px; } table.rep.sm-cmp th { white-space: normal; line-height: 1.15; vertical-align: bottom; } table.rep.sm-cmp td:first-child, table.rep.sm-cmp th:first-child { max-width: 30vw; white-space: normal; } }
+.sm-catbtn { padding: 4px 8px; min-height: 0; line-height: 1; opacity: .75; } .sm-col > #simucat { justify-self: start; }

@@ -147,7 +147,11 @@ export function basePrevision(L, { horizonte = 'mes', base = '3m', anios = 3, in
 
 // ---------- Simulador de mes ----------
 // Presupuesto «de papel»: ingresos − lo que pones en casa − tus fijos − ahorros − variables = lo que te queda. Todo pasado a €/mes y a tu parte.
-export const SIMU_BLOQUES = [['ingresos', 'Ingresos', '💶'], ['casa', 'Aporte a casa', '🏠'], ['propias', 'Necesidades propias', '🧾'], ['ahorro', 'Ahorro', '🐖'], ['variables', 'Variables', '🎈']];
+// Categorías (bloques) de partida: id, nombre, icono y tipo. El usuario puede renombrarlas, borrarlas o añadir más; lo que manda en las cuentas es el `tipo`:
+// ingreso (lo que entra) · necesidad (fijos: cuentan como «necesidades» en el 50/30/20) · ahorro (lo que se aparta) · personal (variables: «gasto personal»).
+export const SIMU_BLOQUES = [['ingresos', 'Ingresos', '💶', 'ingreso'], ['casa', 'Aporte a casa', '🏠', 'necesidad'], ['propias', 'Necesidades propias', '🧾', 'necesidad'], ['ahorro', 'Ahorro', '🐖', 'ahorro'], ['variables', 'Variables', '🎈', 'personal']];
+export const SIMU_TIPOS = [['ingreso', 'Ingresos', '💶'], ['necesidad', 'Necesidades (gasto fijo)', '🧾'], ['ahorro', 'Ahorro', '🐖'], ['personal', 'Gasto personal (variable)', '🎈']];
+const BLOQUES_DEF = SIMU_BLOQUES.map(([id, nombre, icono, tipo]) => ({ id, nombre, icono, tipo }));
 export const SIMU_PERIODOS = [['mensual', 'Mensual', 1], ['trimestral', 'Trimestral', 3], ['semestral', 'Semestral', 6], ['anual', 'Anual', 12]];
 const mesesDe = (p) => (SIMU_PERIODOS.find(([k]) => k === p) || SIMU_PERIODOS[0])[2];
 // lo que supone un ítem para ti cada mes: cantidad ÷ personas (si es un total a repartir) ÷ meses del periodo
@@ -155,17 +159,19 @@ export function simuMensual(it) {
   const personas = it.reparto === 'total' ? Math.max(1, Math.round(num(it.personas)) || 1) : 1;
   return num(it.cantidad) / personas / mesesDe(it.periodicidad);
 }
-export function simularMes(items = []) {
-  const tot = Object.fromEntries(SIMU_BLOQUES.map(([k]) => [k, 0]));
+export function simularMes(items = [], bloques = BLOQUES_DEF) {
+  const tot = Object.fromEntries(bloques.map((b) => [b.id, 0])); const tipoDe = Object.fromEntries(bloques.map((b) => [b.id, b.tipo]));
   const lineas = items.filter((it) => it.bloque in tot).map((it) => { const mensual = simuMensual(it); tot[it.bloque] += mensual; return { ...it, mensual: round2(mensual) }; });
   for (const k of Object.keys(tot)) tot[k] = round2(tot[k]);
-  const ing = tot.ingresos; const fijos = round2(tot.casa + tot.propias);
-  const netos = round2(ing - fijos); const trasAhorro = round2(netos - tot.ahorro); const resultado = round2(trasAhorro - tot.variables);
+  const suma = (tipo) => round2(bloques.filter((b) => b.tipo === tipo).reduce((t, b) => t + tot[b.id], 0));
+  const porTipo = { ingreso: suma('ingreso'), necesidad: suma('necesidad'), ahorro: suma('ahorro'), personal: suma('personal') };
+  const ing = porTipo.ingreso; const fijos = porTipo.necesidad;
+  const netos = round2(ing - fijos); const trasAhorro = round2(netos - porTipo.ahorro); const resultado = round2(trasAhorro - porTipo.personal);
   const pct = (v) => (ing > 0 ? v / ing : null);
   // regla 50 / 30 / 20: necesidades = fijos; gasto personal = variables; ahorro = lo apartado más lo que sobra (si falta, resta)
-  const ahorroReal = round2(tot.ahorro + resultado);
-  return { lineas, totales: tot, ingresos: ing, fijos, netos, trasAhorro, resultado,
-    pct: { casa: pct(tot.casa), propias: pct(tot.propias), fijos: pct(fijos), ahorro: pct(tot.ahorro), variables: pct(tot.variables), resultado: pct(resultado) },
-    regla: { necesidades: pct(fijos), personal: pct(tot.variables), ahorro: pct(ahorroReal) },
+  const ahorroReal = round2(porTipo.ahorro + resultado);
+  return { lineas, totales: tot, tipoDe, porTipo, ingresos: ing, fijos, netos, trasAhorro, resultado,
+    pct: { ...Object.fromEntries(bloques.map((b) => [b.id, pct(tot[b.id])])), fijos: pct(fijos), resultado: pct(resultado) },
+    regla: { necesidades: pct(fijos), personal: pct(porTipo.personal), ahorro: pct(ahorroReal) },
     ahorroReal, ahorroAnual: round2(ahorroReal * 12), en10: round2(ahorroReal * 120), en20: round2(ahorroReal * 240) };
 }

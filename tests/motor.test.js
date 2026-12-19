@@ -318,4 +318,9 @@ test('simulador de mes: cada ítem a €/mes y a tu parte, y el resultado cuadra
   assert.equal(s.ahorroAnual, 14400); assert.equal(s.en10, 144000);
   const corto = simularMes([it('ingresos', 1000), it('propias', 900), it('variables', 300)]); assert.equal(corto.resultado, -200); assert.equal(corto.regla.ahorro, -0.2);
   assert.equal(simularMes([]).pct.fijos, null, 'sin ingresos no hay porcentajes');
+  // categorías a medida: lo que cuenta es el tipo de cada una, se llamen como se llamen
+  const mias = [{ id: 'sueldo', tipo: 'ingreso' }, { id: 'piso', tipo: 'necesidad' }, { id: 'hucha', tipo: 'ahorro' }, { id: 'ocio', tipo: 'personal' }, { id: 'proyectos', tipo: 'personal' }];
+  const m = simularMes([it('sueldo', 2000), it('piso', 800), it('hucha', 300), it('ocio', 200), it('proyectos', 100), it('casa', 500)], mias);
+  assert.deepEqual(m.totales, { sueldo: 2000, piso: 800, hucha: 300, ocio: 200, proyectos: 100 }, 'lo de una categoría que ya no existe no cuenta');
+  assert.deepEqual(m.porTipo, { ingreso: 2000, necesidad: 800, ahorro: 300, personal: 300 }); assert.equal(m.resultado, 600); assert.equal(m.regla.personal, 0.15); assert.equal(m.pct.proyectos, 0.05);
 });
