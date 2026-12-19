@@ -25,7 +25,7 @@ export const GUIAS = [
     <p><strong>Atajos</strong> (arriba, a la derecha): «★ Habituales» despliega lo que apuntas a menudo y lo rellena con un toque; al escribir el concepto salen solos los parecidos. «✨ Dímelo» despliega una caja donde escribes o dictas una frase como «ayer 23 € de cena con la Revolut» (con la IA activada). Abajo, «Compartir», «Pagar luego» y «Notas» se despliegan al tocarlos.</p>
     <p><strong>Casos especiales (en gasto):</strong></p>
     <ul><li><strong>Imprevisto</strong>: algo excepcional (una avería). Cuenta como gasto, pero aparte, para no estropearte la lectura del mes normal.</li>
-    <li><strong>¿Lo compartes?</strong>: si pagas tú y te devolverán una parte. Como gasto cuenta solo lo tuyo; el resto sale en Inicio como «Te deben».</li>
+    <li><strong>Compartir</strong>: si pagas tú y te devolverán una parte, o todo. Como gasto cuenta solo lo tuyo (nada, si te lo devuelven entero); el resto queda en «Te deben» y, cuando te lo den, lo cobras en Pendientes eligiendo dónde entra (efectivo o banco). No lo apuntes como ingreso: inflaría gastos e ingresos a la vez.</li>
     <li><strong>¿Aún no lo has pagado?</strong>: cuenta ya como gasto, pero no baja el banco hasta que lo des por pagado.</li>
     <li><strong>Pendientes</strong> (pestaña de Apuntar): todo lo que te queda por pagar, por cobrar y lo que te deben. ✓ lo liquida hoy; ✎ si fue otro importe, otro día u otro banco. Puedes hacerlo antes de que venza.</li></ul>
     <p>Tras guardar sale «Deshacer» unos segundos. Para corregir algo más tarde, tócalo en Movimientos.</p>` },

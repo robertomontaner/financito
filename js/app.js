@@ -712,7 +712,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 88; // la misma que CACHE en sw.js
+const VERSION = 89; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
@@ -873,8 +873,8 @@ function viewApuntar() {
       ${dos(sel('debe', 'Categoría', isGasto, defCat, 'gasto'), sel('haber', 'Pagado con', isMoney, last('haber', firstTes)))}
       <div class="ap-two">${fecha}<div class="field"><label class="lbl">&nbsp;</label><label class="check"><input type="checkbox" name="imprevisto"> Imprevisto</label></div></div>
       ${extras(`<details id="compbox"><summary>🤝 Compartir</summary><p class="small muted" style="margin:8px 0 0">Te devolverán una parte.</p>
-        <div class="row" style="gap:8px;margin-top:8px;align-items:flex-end"><div class="field grow" style="margin:0"><label class="lbl" for="f_dev">Me devolverán €</label><input type="text" inputmode="decimal" id="f_dev" name="devuelven" placeholder="0,00" autocomplete="off"></div><button type="button" class="btn sm" id="devmitad">La mitad</button></div>
-        <div class="hint" id="devhint">Como gasto cuenta solo tu parte. El resto queda en «Te deben» hasta que te lo devuelvan.</div></details>`,
+        <div class="row" style="gap:8px;margin-top:8px;align-items:flex-end"><div class="field grow" style="margin:0"><label class="lbl" for="f_dev">Me devolverán €</label><input type="text" inputmode="decimal" id="f_dev" name="devuelven" placeholder="0,00" autocomplete="off"></div><button type="button" class="btn sm" id="devmitad">La mitad</button><button type="button" class="btn sm" id="devtodo">Todo</button></div>
+        <div class="hint" id="devhint">Como gasto cuenta solo tu parte. El resto queda en «Te deben» hasta que te lo devuelvan. Si te lo devuelven todo, no cuenta como gasto.</div></details>`,
       `<details id="pdtebox"><summary>⏳ Pagar luego</summary><p class="small muted" style="margin:8px 0 0">Lo debes y lo pagarás más adelante.</p>
         <div class="field" style="margin:8px 0 0"><label class="lbl" for="f_venc">Lo pagaré el</label><input type="date" id="f_venc" name="vence"></div>
         <div class="hint">Cuenta ya como gasto, pero queda en «Pendiente de pago» y no baja el banco. Ese día sale en la campanita: al darle al ✓ se paga desde la cuenta que has elegido arriba. También puedes pagarlo antes en Pendientes.</div></details>`, notasD)}`;
@@ -918,6 +918,7 @@ function viewApuntar() {
     const db = $('#dimbox'); if (db) { db.hidden = S.apVer !== 'dim'; if (!db.hidden) $('#dimtxt').focus(); }
     pintaHab?.(form.elements.concepto?.value || '');
   }; });
+  $('#devtodo')?.addEventListener('click', () => { const v = round2(num(form.elements.importe.value)); if (v) form.elements.devuelven.value = String(v).replace('.', ','); });
   $('#devmitad')?.addEventListener('click', () => { const v = round2(num(form.elements.importe.value) / 2); if (v) form.elements.devuelven.value = String(v).replace('.', ','); });
   // habituales: un toque rellena concepto, categoría, banco y el último importe (que queda seleccionado para cambiarlo)
   if (t === 'gasto' || t === 'ingreso') {
@@ -982,7 +983,8 @@ function viewApuntar() {
     if (f.debe.value === f.haber.value) { toast('Las dos cuentas no pueden ser la misma'); return; }
     const clase = t === 'gasto' ? (f.imprevisto.checked ? 'imprevisto' : 'corriente') : t === 'ingreso' ? 'ingreso' : t === 'traspaso' ? 'traspaso' : t === 'activo' ? 'patrimonial' : f.clase.value;
     const dev = t === 'gasto' ? round2(num(f.devuelven?.value || 0)) : 0;
-    if (dev < 0 || dev >= importeV) { toast('Lo que te devuelven tiene que ser menos que el total'); return; }
+    if (dev < 0 || dev > importeV) { toast('No te pueden devolver más de lo que pagaste'); return; }
+    const todo = dev > 0 && dev === importeV; const cat = f.debe.value; // te lo devuelven entero: no es gasto tuyo, solo dinero que te deben
     const row = newEntry({ fecha: f.fecha.value || todayISO(), concepto: f.concepto.value.trim(), debe: f.debe.value, haber: f.haber.value, importe: round2(importeV - dev), clase, notas: f.notas?.value.trim() || '' });
     const vence = (t === 'gasto' || t === 'ingreso') ? (f.vence?.value || '') : '';
     if (vence && dev) { toast('O lo compartes o lo dejas pendiente de pago: las dos cosas a la vez no'); return; }
@@ -991,11 +993,12 @@ function viewApuntar() {
       if (t === 'gasto') row.haber = CTA.pagar; else row.debe = CTA.cobrar;
       row.origen = `pdte:${vence}:${banco}`;
     }
-    const parte = dev ? { ...newEntry({ fecha: row.fecha, concepto: `${row.concepto || L.nombre(row.debe)} (parte que me deben)`, debe: CTA.meDeben, haber: row.haber, importe: dev, clase: 'traspaso', notas: `Pagué ${eur(importeV)} en total` }), asiento: row.asiento } : null;
+    if (todo) { row.concepto = `${row.concepto || L.nombre(cat)} (me lo devuelven)`; row.debe = CTA.meDeben; row.importe = importeV; row.clase = 'traspaso'; row.notas = [row.notas, `Pagado por otros: no cuenta como gasto (${L.nombre(cat)})`].filter(Boolean).join(' · '); }
+    const parte = dev && !todo ? { ...newEntry({ fecha: row.fecha, concepto: `${row.concepto || L.nombre(row.debe)} (parte que me deben)`, debe: CTA.meDeben, haber: row.haber, importe: dev, clase: 'traspaso', notas: `Pagué ${eur(importeV)} en total` }), asiento: row.asiento } : null;
     const btn = $('button[type=submit]', form); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
     try {
       if (S.store.kind === 'google' && !navigator.onLine && cacheDb.has()) { S.store = new OfflineStore(); await reload(); }
-      if (parte) await asegurarCuentas(CTA.meDeben);
+      if (parte || todo) await asegurarCuentas(CTA.meDeben);
       if (vence) await asegurarCuentas(CTA.cobrar, CTA.pagar);
       try { await S.store.add('Diario', parte ? [row, parte] : [row]); } catch (e1) {
         // se cayó la red justo al guardar: a la cola de este dispositivo, y seguimos sin conexión
@@ -1006,9 +1009,9 @@ function viewApuntar() {
         const vida = Math.round(num(f.vida.value) * 12);
         if (vida > 0) await S.store.add('Activos', [{ id: uid(), nombre: row.concepto || L.nombre(row.debe), cuenta: row.debe, fecha_alta: row.fecha, valor: importeV, vida_meses: vida, residual: num(f.residual.value), activo: 1 }]);
       }
-      LS.set(`last_${t}_debe`, row.debe); LS.set(`last_${t}_haber`, row.haber);
+      LS.set(`last_${t}_debe`, todo ? cat : row.debe); LS.set(`last_${t}_haber`, row.haber);
       await reload({ automations: t === 'activo' });
-      toastUndo(`Apuntado: ${row.concepto || L.nombre(row.debe)} · ${eur(importeV)}${dev ? ` (tu parte ${eur(importeV - dev)})` : ''}`, async () => { const xs = S.libro.rows.filter((o) => String(o.asiento) === String(row.asiento)); if (xs.length) await S.store.update('Diario', xs.map((x) => ({ ...x, borrado: 1 }))); }, 6000);
+      toastUndo(`Apuntado: ${row.concepto || L.nombre(row.debe)} · ${eur(importeV)}${todo ? ' (te lo devuelven todo: no cuenta como gasto)' : dev ? ` (tu parte ${eur(importeV - dev)})` : ''}`, async () => { const xs = S.libro.rows.filter((o) => String(o.asiento) === String(row.asiento)); if (xs.length) await S.store.update('Diario', xs.map((x) => ({ ...x, borrado: 1 }))); }, 6000);
       viewApuntar();
     } catch (err) { btn.disabled = false; btn.textContent = 'Guardar'; fail(err); }
   };
