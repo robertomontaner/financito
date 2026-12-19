@@ -545,6 +545,10 @@ function render() {
   let fab = $('#ia-fab'); const conIA = !!iaClave() && r !== 'ia' && r !== 'apuntar'; // en Apuntar ya está «Dímelo» y taparía el botón Guardar
   if (conIA && !fab) { fab = document.createElement('a'); fab.id = 'ia-fab'; fab.href = '#/ia'; fab.setAttribute('aria-label', 'Asistente'); fab.title = 'Asistente'; fab.textContent = '✨'; document.body.appendChild(fab); }
   if (fab) fab.hidden = !conIA;
+  // en Mes, botón flotante para abrir el simulador de mes (pedido del usuario); vive en Calculadoras
+  let sf = $('#simu-fab');
+  if (r === 'mes' && !sf) { sf = document.createElement('a'); sf.id = 'simu-fab'; sf.href = '#/calc'; sf.textContent = '🧮 Simular'; sf.title = 'Simulador de mes'; sf.onclick = () => { S.calc = 'simulador'; }; document.body.appendChild(sf); }
+  if (sf) sf.hidden = r !== 'mes';
   view().focus({ preventScroll: true });
 }
 
@@ -712,7 +716,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 91; // la misma que CACHE en sw.js
+const VERSION = 92; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
@@ -3144,7 +3148,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSW && !reloaded) { reloaded = true; location.reload(); } });
 }
 
-initCalc({ S, $, $$, esc, view, toast, ia: { iaClave, iaModelo, configIA, costeTxt, preverGastos } });
+initCalc({ S, $, $$, esc, view, toast, formModal, reload, fail, ia: { iaClave, iaModelo, configIA, costeTxt, preverGastos } });
 initAyuda({ S, $, $$, esc, view });
 initIA({ S, $, $$, esc, view, fmt, formModal, setConfig, reload, closeModal, toast });
 initImport({

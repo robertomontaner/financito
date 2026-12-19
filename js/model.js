@@ -13,6 +13,9 @@ export const TABLES = {
   Inversiones: ['id', 'nombre', 'tipo', 'cuenta', 'fecha_inicio', 'importe_inicial', 'valor_actual', 'fecha_valor', 'fecha_fin', 'importe_final', 'notas', 'borrado', 'origen'],
   Recordatorios: ['id', 'texto', 'fecha', 'repetir', 'notas', 'hecho', 'borrado'],
   Config: ['clave', 'valor'],
+  // Simulador de mes (calculadora): una fila por ítem. `bloque` = ingresos | casa | propias | ahorro | variables, o `_esc` para la fila que da nombre a un escenario
+  // (`concepto` = nombre); `escenario` = id de esa fila. `reparto` = persona | total (a repartir entre `personas`). `periodicidad` = mensual | trimestral | semestral | anual.
+  Simulador: ['id', 'escenario', 'bloque', 'concepto', 'cantidad', 'reparto', 'personas', 'periodicidad', 'orden', 'borrado'],
 };
 
 // tipo: activo | pasivo | patrimonio | ingreso | gasto

@@ -216,7 +216,7 @@ export class LocalStore {
     this._write(db);
     return structuredClone(db);
   }
-  async add(table, objs) { const db = this._read() || this._mem; db[table].push(...objs.map((o) => ({ ...o }))); this._write(db); }
+  async add(table, objs) { const db = this._read() || this._mem; (db[table] ??= []).push(...objs.map((o) => ({ ...o }))); this._write(db); }
   async update(table, objs) {
     const db = this._read() || this._mem;
     for (const o of Array.isArray(objs) ? objs : [objs]) db[table][o._row - 2] = { ...o };

@@ -144,3 +144,28 @@ export function basePrevision(L, { horizonte = 'mes', base = '3m', anios = 3, in
     categorias, total_previsto_por_media: round2(categorias.reduce((t, c) => t + c.previsto_por_media, 0)), imprevistos_media_mensual: round2(impBase / ((mismo && refMismo.length ? refMismo.length : n) || 1)),
     pagos_automaticos_que_faltan_este_mes: pv ? pv.items.filter((i) => i.v < 0).map((i) => ({ que: i.label, importe: -i.v })) : [] };
 }
+
+// ---------- Simulador de mes ----------
+// Presupuesto «de papel»: ingresos − lo que pones en casa − tus fijos − ahorros − variables = lo que te queda. Todo pasado a €/mes y a tu parte.
+export const SIMU_BLOQUES = [['ingresos', 'Ingresos', '💶'], ['casa', 'Aporte a casa', '🏠'], ['propias', 'Necesidades propias', '🧾'], ['ahorro', 'Ahorro', '🐖'], ['variables', 'Variables', '🎈']];
+export const SIMU_PERIODOS = [['mensual', 'Mensual', 1], ['trimestral', 'Trimestral', 3], ['semestral', 'Semestral', 6], ['anual', 'Anual', 12]];
+const mesesDe = (p) => (SIMU_PERIODOS.find(([k]) => k === p) || SIMU_PERIODOS[0])[2];
+// lo que supone un ítem para ti cada mes: cantidad ÷ personas (si es un total a repartir) ÷ meses del periodo
+export function simuMensual(it) {
+  const personas = it.reparto === 'total' ? Math.max(1, Math.round(num(it.personas)) || 1) : 1;
+  return num(it.cantidad) / personas / mesesDe(it.periodicidad);
+}
+export function simularMes(items = []) {
+  const tot = Object.fromEntries(SIMU_BLOQUES.map(([k]) => [k, 0]));
+  const lineas = items.filter((it) => it.bloque in tot).map((it) => { const mensual = simuMensual(it); tot[it.bloque] += mensual; return { ...it, mensual: round2(mensual) }; });
+  for (const k of Object.keys(tot)) tot[k] = round2(tot[k]);
+  const ing = tot.ingresos; const fijos = round2(tot.casa + tot.propias);
+  const netos = round2(ing - fijos); const trasAhorro = round2(netos - tot.ahorro); const resultado = round2(trasAhorro - tot.variables);
+  const pct = (v) => (ing > 0 ? v / ing : null);
+  // regla 50 / 30 / 20: necesidades = fijos; gasto personal = variables; ahorro = lo apartado más lo que sobra (si falta, resta)
+  const ahorroReal = round2(tot.ahorro + resultado);
+  return { lineas, totales: tot, ingresos: ing, fijos, netos, trasAhorro, resultado,
+    pct: { casa: pct(tot.casa), propias: pct(tot.propias), fijos: pct(fijos), ahorro: pct(tot.ahorro), variables: pct(tot.variables), resultado: pct(resultado) },
+    regla: { necesidades: pct(fijos), personal: pct(tot.variables), ahorro: pct(ahorroReal) },
+    ahorroReal, ahorroAnual: round2(ahorroReal * 12), en10: round2(ahorroReal * 120), en20: round2(ahorroReal * 240) };
+}

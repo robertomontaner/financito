@@ -1,7 +1,9 @@
 // Calculadoras (ruta #/calc). No guardan nada en la hoja: solo leen tus datos para rellenar valores de partida.
+// La excepción es el Simulador de mes (js/simu.js), que guarda sus ítems en la pestaña «Simulador».
 // Lo que escribes se recuerda en este navegador (localStorage `calc`).
 import { round2, num, todayISO, ym, eur, fmt, kindOf } from './model.js';
 import { basePrevision, HORIZONTES, BASES } from './calcpuro.js';
+import { viewSimu } from './simu.js';
 
 let C = null;
 export function initCalc(ctx) { C = ctx; }
@@ -13,7 +15,7 @@ const dias = (a, b) => Math.round((Date.parse(`${b}T12:00:00`) - Date.parse(`${a
 const pc = (v, d = 0) => `${fmt(v * 100, d)} %`;
 
 // id, nombre y nombre corto (el corto es el del móvil: las seis caben en dos filas, sin deslizar)
-const CALCS = [['permitir', '¿Me lo puedo permitir?', '¿Puedo?'], ['impulso', 'Filtro anti-impulso', 'Anti-impulso'], ['hipoteca', 'Amortizar hipoteca', 'Hipoteca'], ['compuesto', 'Interés compuesto', 'Compuesto'], ['libertad', 'Libertad financiera', 'Libertad'], ['prevision', 'Previsión de gastos', 'Previsión']];
+const CALCS = [['simulador', 'Simulador de mes', 'Simulador'], ['permitir', '¿Me lo puedo permitir?', '¿Puedo?'], ['impulso', 'Filtro anti-impulso', 'Anti-impulso'], ['hipoteca', 'Amortizar hipoteca', 'Hipoteca'], ['compuesto', 'Interés compuesto', 'Compuesto'], ['libertad', 'Libertad financiera', 'Libertad'], ['prevision', 'Previsión de gastos', 'Previsión']];
 
 // ---------- piezas de formulario ----------
 const inNum = (k, label, v, hint = '') => `<div class="field"><label class="lbl" for="c_${k}">${label}</label><input type="text" inputmode="decimal" id="c_${k}" data-k="${k}" value="${v === '' || v === undefined || v === null ? '' : String(v).replace('.', ',')}" autocomplete="off">${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
@@ -233,12 +235,16 @@ const BIND = { prevision: bindPrevision };
 
 export function viewCalc() {
   const m = mem(); C.S.calc ??= m._tab || 'permitir'; const k = C.S.calc; const st = m[k] || {};
+  const tabs = `<div class="calc-tabs siete">${CALCS.map(([id, l, c]) => `<button data-calc="${id}" class="${id === k ? 'on' : ''}" aria-label="${l}"><span class="largo">${l}</span><span class="corto">${c}</span></button>`).join('')}</div>`;
+  const bindTabs = () => C.$$('[data-calc]').forEach((b) => { b.onclick = () => { C.S.calc = b.dataset.calc; save('_tab', C.S.calc); viewCalc(); scrollTo(0, 0); }; });
+  if (m._tab !== k) save('_tab', k); // también si se llega desde un atajo (el botón de Mes)
+  if (k === 'simulador') { C.view().innerHTML = `${tabs}<div id="simu" style="margin-top:12px"></div>`; bindTabs(); viewSimu(C, C.$('#simu')); return; }
   const pintar = (soloRes) => {
     const { form, res } = FN[k](st);
     if (!soloRes) {
-      C.view().innerHTML = `<div class="calc-tabs">${CALCS.map(([id, l, c]) => `<button data-calc="${id}" class="${id === k ? 'on' : ''}" aria-label="${l}"><span class="largo">${l}</span><span class="corto">${c}</span></button>`).join('')}</div>
+      C.view().innerHTML = `${tabs}
         <div class="calc"><div class="card" id="cform">${form}<button class="btn sm" id="creset" type="button">Vaciar</button></div><div class="card" id="cres">${res}</div></div>`;
-      C.$$('[data-calc]').forEach((b) => { b.onclick = () => { C.S.calc = b.dataset.calc; save('_tab', C.S.calc); viewCalc(); scrollTo(0, 0); }; });
+      bindTabs();
       C.$('#creset').onclick = () => { save(k, {}); viewCalc(); };
       C.$$('#cform [data-k]').forEach((x) => { const h = () => { st[x.dataset.k] = x.value; save(k, st); pintar(true); }; x.addEventListener('input', h); x.addEventListener('change', h); });
     } else C.$('#cres').innerHTML = res;

@@ -244,7 +244,7 @@ test('asistente con OpenAI: reasoning_effort «none» para poder usar herramient
   assert.equal(modeloPorDefecto([{ id: 'gpt-6-luna-healthcare' }], 'openai'), 'gpt-6-luna-healthcare');
 });
 
-import { puedoPermitirmelo, antiImpulso, amortizarHipoteca, interesCompuesto, libertadFinanciera, basePrevision } from '../js/calcpuro.js';
+import { simularMes, simuMensual, puedoPermitirmelo, antiImpulso, amortizarHipoteca, interesCompuesto, libertadFinanciera, basePrevision } from '../js/calcpuro.js';
 import { preverGastos, HERRAMIENTAS, ejecutar } from '../js/ia.js';
 test('calculadoras como funciones: mismas cuentas que la sección Calculadoras', () => {
   const L = libro({ diario: base() });
@@ -304,4 +304,18 @@ test('previsión: base «los mismos meses de otros años», con los años que se
   // un libro que empieza hace poco no tiene años anteriores: avisa y usa la media de los 3 últimos meses
   const corto = basePrevision(libro({ diario: d.slice(4) }), { horizonte: 'mes', base: 'mismo', anios: 3, hoy });
   assert.match(corto.aviso, /ningún año anterior/); assert.equal(corto.categorias.find((c) => c.codigo === '600').previsto_por_media, round2(100 * queda));
+});
+
+test('simulador de mes: cada ítem a €/mes y a tu parte, y el resultado cuadra', () => {
+  const it = (bloque, cantidad, reparto = 'persona', personas = 1, periodicidad = 'mensual') => ({ bloque, cantidad, reparto, personas, periodicidad });
+  assert.equal(simuMensual(it('casa', 600, 'total', 2)), 300); assert.equal(round2(simuMensual(it('casa', 360, 'total', 2, 'anual'))), 15);
+  assert.equal(simuMensual(it('propias', 90, 'persona', 1, 'trimestral')), 30); assert.equal(simuMensual(it('casa', 100, 'total', 0)), 100, 'sin personas, no divide');
+  const s = simularMes([it('ingresos', 2000), it('casa', 600, 'total', 2), it('casa', 360, 'total', 2, 'anual'), it('propias', 185), it('ahorro', 400), it('variables', 300), it('otra', 999)]);
+  assert.deepEqual(s.totales, { ingresos: 2000, casa: 315, propias: 185, ahorro: 400, variables: 300 });
+  assert.equal(s.fijos, 500); assert.equal(s.netos, 1500); assert.equal(s.trasAhorro, 1100); assert.equal(s.resultado, 800);
+  assert.equal(s.regla.necesidades, 0.25); assert.equal(s.regla.personal, 0.15); assert.equal(s.regla.ahorro, 0.6);
+  assert.equal(round2(s.regla.necesidades + s.regla.personal + s.regla.ahorro), 1, 'los tres trozos suman el 100 %');
+  assert.equal(s.ahorroAnual, 14400); assert.equal(s.en10, 144000);
+  const corto = simularMes([it('ingresos', 1000), it('propias', 900), it('variables', 300)]); assert.equal(corto.resultado, -200); assert.equal(corto.regla.ahorro, -0.2);
+  assert.equal(simularMes([]).pct.fijos, null, 'sin ingresos no hay porcentajes');
 });
