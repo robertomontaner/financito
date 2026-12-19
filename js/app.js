@@ -712,7 +712,7 @@ function saludHtml() {
   return `<h2>Salud financiera</h2><div class="card salud">${items.map(([l, v, c, ayuda]) => `<details><summary><span class="dot ${c}"></span><span class="grow">${l}</span><strong>${v}</strong></summary><p class="small muted">${esc(ayuda)}</p></details>`).join('')}</div>`;
 }
 
-const VERSION = 89; // la misma que CACHE en sw.js
+const VERSION = 90; // la misma que CACHE en sw.js
 
 // ---------------- INICIO ----------------
 function viewInicio() {
@@ -1572,45 +1572,77 @@ const cellNeg = (v) => `<td class="n ${Math.abs(v) < 0.005 ? 'z' : cls(v)}">${Ma
 const cellDiff = (v, gasto = true) => `<td class="n ${Math.abs(v) < 0.5 ? 'z' : (gasto ? (v > 0 ? 'neg' : 'pos') : (v > 0 ? 'pos' : 'neg'))}">${Math.abs(v) < 0.5 ? '–' : `${v > 0 ? '+' : ''}${fmt(v, 0)}&nbsp;€`}</td>`;
 const goAccount = (root) => $$('tr[data-acc]', root).forEach((tr) => { tr.onclick = () => { S.diario = { ...S.diario, cuenta: tr.dataset.acc, mes: S.periodo === 'año' ? '' : S.mes, q: '' }; location.hash = '#/diario'; }; });
 
+// Preferencias de pantalla (pedido del usuario): se guardan en la hoja (Config `pref_<nombre>`, en JSON) para que valgan en todos los dispositivos,
+// y también en este navegador por si no se puede escribir (demo, sin conexión). Se guardan un momento después del último cambio.
+const PREF_DEF = { pyg: { mesCmp: false, mesAnio: true, anioMeses: true, anioCmp: false, vista: 'mes' } };
+function pref(k) {
+  S.prefs ??= {}; if (S.prefs[k]) return S.prefs[k];
+  let v = null; try { v = JSON.parse(S.libro?.config?.[`pref_${k}`] || 'null'); } catch { v = null; }
+  if (!v) { try { v = JSON.parse(LS.get(`pref_${k}`) || 'null'); } catch { v = null; } }
+  return (S.prefs[k] = { ...PREF_DEF[k], ...(v && typeof v === 'object' ? v : {}) });
+}
+let prefReloj = null;
+function setPref(k, cambios) {
+  const v = { ...pref(k), ...cambios }; S.prefs[k] = v; LS.set(`pref_${k}`, JSON.stringify(v));
+  clearTimeout(prefReloj);
+  prefReloj = setTimeout(async () => { if (!['google', 'demo', 'prueba'].includes(S.store?.kind)) return; try { await setConfig(`pref_${k}`, JSON.stringify(S.prefs[k])); await reload(); } catch (e) { console.warn('No he podido guardar la preferencia', e); } }, 1500);
+}
+
 function infPyG() {
-  const L = S.libro; const isMes = S.periodo !== 'año';
-  let cols; let diffAt = -1;
+  const L = S.libro; const P = pref('pyg');
+  if (!S.pygVistaPuesta) { S.pygVistaPuesta = true; if (P.vista === 'año') { S.periodo = 'año'; S.year = Number(S.mes.slice(0, 4)); } } // la vista con la que se abre, una vez por sesión
+  const isMes = S.periodo !== 'año';
+  // columnas según lo que se haya elegido en «Personalizar»; `dif` = columna de diferencia: va detrás de la columna `at` y resta values[a] − values[b]
+  let cols; let dif = null;
   if (isMes) {
-    const m = S.mes; const p = addMonths(m, -1);
-    cols = [{ label: MESES[Number(m.slice(5)) - 1], from: m, to: m }, { label: MESES[Number(p.slice(5)) - 1], from: p, to: p }, { label: 'En el año', from: `${m.slice(0, 4)}-01`, to: m }];
-    diffAt = 1;
+    const m = S.mes; const ant = addMonths(m, -1);
+    cols = [{ label: MESES[Number(m.slice(5)) - 1], from: m, to: m }];
+    if (P.mesCmp) { cols.push({ label: MESES[Number(ant.slice(5)) - 1], from: ant, to: ant }); dif = { at: 1, a: 0, b: 1 }; }
+    if (P.mesAnio) cols.push({ label: 'En el año', from: `${m.slice(0, 4)}-01`, to: m });
   } else {
-    const cur = ym(todayISO());
-    const months = Array.from({ length: 12 }, (_, i) => `${S.year}-${pad(i + 1)}`);
-    const probe = L.pygCols(months.map((mm) => ({ from: mm, to: mm })));
-    const has = (i) => probe.totalGastos[i] || probe.totalIngresos[i];
-    const first = months.findIndex((_, i) => has(i));
-    const keep = months.filter((mm, i) => (first < 0 || i >= first) && (mm <= cur || has(i)));
-    cols = [...keep.map((mm) => ({ label: MESES[Number(mm.slice(5)) - 1], from: mm, to: mm })), { label: 'Total', from: `${S.year}-01`, to: `${S.year}-12`, total: true }];
+    const cur = ym(todayISO()); cols = [];
+    if (P.anioMeses) {
+      const months = Array.from({ length: 12 }, (_, i) => `${S.year}-${pad(i + 1)}`);
+      const probe = L.pygCols(months.map((mm) => ({ from: mm, to: mm })));
+      const has = (i) => probe.totalGastos[i] || probe.totalIngresos[i];
+      const first = months.findIndex((_, i) => has(i));
+      const keep = months.filter((mm, i) => (first < 0 || i >= first) && (mm <= cur || has(i)));
+      cols = keep.map((mm) => ({ label: MESES[Number(mm.slice(5)) - 1], from: mm, to: mm }));
+    }
+    cols.push({ label: P.anioMeses ? 'Total' : String(S.year), from: `${S.year}-01`, to: `${S.year}-12`, total: true });
+    if (P.anioCmp) { cols.push({ label: String(S.year - 1), from: `${S.year - 1}-01`, to: `${S.year - 1}-12` }); dif = { at: cols.length - 1, a: cols.length - 2, b: cols.length - 1 }; }
   }
+  const diffAt = dif ? dif.at : -1;
   const p = L.pygCols(cols);
   const n = cols.length + (diffAt >= 0 ? 1 : 0);
   const head = `<tr><th></th>${cols.map((c, i) => `<th>${esc(c.label)}</th>${i === diffAt ? '<th>Dif.</th>' : ''}`).join('')}</tr>`;
-  const cellsOf = (values, render = cell, gasto = true) => values.map((v, i) => `${render(v)}${i === diffAt ? cellDiff(values[0] - values[1], gasto) : ''}`).join('');
-  const line = (r, gasto) => `<tr class="tap" data-acc="${esc(r.code)}"><td>${esc(r.nombre)}</td>${cellsOf(r.values, cell, gasto)}</tr>`;
+  const cellsOf = (values, render = cell, gasto = true) => values.map((v, i) => `${render(v)}${i === diffAt ? cellDiff(values[dif.a] - values[dif.b], gasto) : ''}`).join('');
+  // colores: ingresos en verde y gastos en amarillo, con un tono por bloque (fijos, variables, imprevistos, otros)
+  const line = (r, gasto) => `<tr class="tap ${gasto ? `g-${r.bloque}` : 'ing'}" data-acc="${esc(r.code)}"><td>${esc(r.nombre)}</td>${cellsOf(r.values, cell, gasto)}</tr>`;
+  const casilla = (k, txt) => `<label class="pers-op"><input type="checkbox" data-pref="${k}" ${P[k] ? 'checked' : ''}> ${txt}</label>`;
   const BLOQUES = [['fijos', 'Gastos fijos'], ['variables', 'Gastos variables'], ['imprevistos', 'Imprevistos'], ['financieros', 'Hipoteca, amortizaciones y otros']];
   const blockTotals = {};
   let gastosHtml = '';
   for (const [k, label] of BLOQUES) {
     const list = p.gastos.filter((r) => r.bloque === k); if (!list.length) continue;
     const tot = cols.map((_, i) => list.reduce((s2, r) => s2 + r.values[i], 0)); blockTotals[k] = tot;
-    gastosHtml += `<tr class="sec2"><td>${label}</td>${cellsOf(tot)}</tr>${list.map((r) => line(r, true)).join('')}`;
+    gastosHtml += `<tr class="sec2 g-${k}"><td>${label}</td>${cellsOf(tot)}</tr>${list.map((r) => line(r, true)).join('')}`;
   }
   const empty = `<tr><td class="muted" colspan="${n + 1}">Nada en este periodo</td></tr>`;
   $('#inf').innerHTML = `${periodBar(infPyG)}
-    <div class="tablewrap"><table class="rep xhair">${head}
-      <tr class="sec"><td colspan="${n + 1}">Ingresos</td></tr>
+    <details class="pers" ${S.pygPers ? 'open' : ''}><summary>⚙ Personalizar la tabla</summary>
+      <div class="pers-g"><div><div class="pers-t">Vista Mes</div>${casilla('mesCmp', 'Comparar con el mes anterior')}${casilla('mesAnio', 'Columna «En el año»')}</div>
+        <div><div class="pers-t">Vista Año</div>${casilla('anioMeses', 'Todos los meses, uno por columna')}${casilla('anioCmp', 'Comparar con el año anterior')}</div>
+        <div><div class="pers-t">Al abrir la PyG</div><div class="seg mini">${[['mes', 'Mes'], ['año', 'Año']].map(([v, l]) => `<button type="button" data-prefvista="${v}" class="${P.vista === v ? 'on' : ''}">${l}</button>`).join('')}</div></div></div>
+      <p class="small muted" style="margin:8px 0 0">Se guarda en tu hoja: vale para todos tus dispositivos.</p></details>
+    <div class="tablewrap"><table class="rep xhair pyg">${head}
+      <tr class="sec ing"><td colspan="${n + 1}">Ingresos</td></tr>
       ${p.ingresos.map((r) => line(r, false)).join('') || empty}
-      <tr class="sub"><td>Total ingresos</td>${cellsOf(p.totalIngresos, cell, false)}</tr>
-      <tr class="sec"><td colspan="${n + 1}">Gastos</td></tr>
+      <tr class="sub ing"><td>Total ingresos</td>${cellsOf(p.totalIngresos, cell, false)}</tr>
+      <tr class="sec gas"><td colspan="${n + 1}">Gastos</td></tr>
       ${gastosHtml || empty}
-      <tr class="sub"><td>Total gastos</td>${cellsOf(p.totalGastos)}</tr>
-      <tr class="tot"><td>Ahorro (resultado)</td>${cellsOf(p.resultado, cellNeg, false)}</tr>
+      <tr class="sub gas"><td>Total gastos</td>${cellsOf(p.totalGastos)}</tr>
+      <tr class="tot res"><td>Ahorro (resultado)</td>${cellsOf(p.resultado, cellNeg, false)}</tr>
       <tr class="dim"><td>Ahorro sin imprevistos</td>${cellsOf(p.resultado.map((v, i) => v + p.imprevistos[i]), cellNeg, false)}</tr>
       ${[...p.ajustes.inv, ...p.ajustes.desc].some((v) => Math.abs(v) > 0.004) ? `<tr class="sec"><td colspan="${n + 1}">Aparte: no es cosa tuya</td></tr>
       ${p.ajustes.inv.some((v) => Math.abs(v) > 0.004) ? `<tr class="dim tap" data-acc="663"><td>± Variación de inversiones</td>${cellsOf(p.ajustes.inv, cellNeg, false)}</tr>` : ''}
@@ -1622,6 +1654,9 @@ function infPyG() {
     ${isMes ? `<div class="kpis" style="margin-top:12px"><div class="kpi"><div class="lbl">Ahorro de ${esc(mesLargo(S.mes))}</div><div class="val ${cls(p.resultado[0])}">${eur(p.resultado[0], 0)}</div><div class="sub">ingresos − gastos</div></div><div class="kpi"><div class="lbl">Ingresos</div><div class="val">${eur(p.totalIngresos[0], 0)}</div></div><div class="kpi"><div class="lbl">Gastos</div><div class="val">${eur(p.totalGastos[0], 0)}</div><div class="sub">${p.imprevistos[0] ? `${eur(p.imprevistos[0], 0)} imprevistos` : 'sin imprevistos'}</div></div></div>` : ''}
     <p class="small muted">Toca una línea para ver sus movimientos. Los traspasos entre tus cuentas y las compras de bienes (piso, coche…) no aparecen aquí porque no son ni ingreso ni gasto. Lo que suben o bajan tus inversiones y los descuadres del cierre van aparte, debajo del ahorro: cambian tu patrimonio, pero no dicen nada de cómo has llevado el mes.</p>`;
   goAccount($('#inf')); crosshair($('#inf'));
+  $('.pers', $('#inf')).addEventListener('toggle', (e) => { S.pygPers = e.currentTarget.open; });
+  $$('[data-pref]', $('#inf')).forEach((c) => { c.onchange = () => { setPref('pyg', { [c.dataset.pref]: c.checked }); infPyG(); }; });
+  $$('[data-prefvista]', $('#inf')).forEach((b) => { b.onclick = () => { setPref('pyg', { vista: b.dataset.prefvista }); infPyG(); }; });
 }
 
 // «Qué has hecho con tu ahorro»: el resultado de la PyG repartido entre las cuentas de balance

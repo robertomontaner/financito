@@ -54,7 +54,7 @@ export const GUIAS = [
     <p>Hazlo una vez al mes: es lo que mantiene los números fiables. Solo se revisan las cuentas que rellenes.</p>` },
   { id: 'informes', e: '📊', t: 'Informes y gráficos', html: `
     <div class="flowmap small"><span>Apuntar</span>→<span>Diario</span>→<span>Mayor</span>→<span>PyG</span>+<span>Balance</span></div>
-    <ul><li><strong>PyG</strong>: ingresos menos gastos, por bloques (fijos, variables, imprevistos). Debajo, qué has hecho con tu ahorro.</li>
+    <ul><li><strong>PyG</strong>: ingresos (en verde) menos gastos (en amarillo, con un tono por bloque: fijos, variables, imprevistos). Con «⚙ Personalizar la tabla» eliges las columnas: comparar con el mes anterior, «En el año», todos los meses del año, comparar con el año anterior, y con qué vista se abre. Se guarda en tu hoja. Debajo, qué has hecho con tu ahorro y cómo han ido tus inversiones.</li>
     <li><strong>Balance</strong>: lo que tienes, lo que debes y tu patrimonio neto, mes a mes.</li>
     <li><strong>Reporte</strong>: resumen del mes (o del año) listo para imprimir.</li>
     <li><strong><a href="#/graficos">Gráficos</a></strong>: en qué se va el dinero y de dónde entra. Toca una categoría o un banco para verla con lupa.</li></ul>
