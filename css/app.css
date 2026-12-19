@@ -876,3 +876,8 @@ table.rep.pyg tr.tot.res td { background: var(--pyg-ing-2); }
 .pers-t { font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 650; margin-bottom: 4px; }
 .pers-op { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 14px; cursor: pointer; } .pers-op input { width: 18px; height: 18px; flex: 0 0 auto; }
 @media (hover: hover) { table.rep.pyg tr:not(.sec):hover > td, table.rep.pyg td.xcol { filter: brightness(.955); } table.rep.pyg tr:not(.sec):hover > td.xcol { filter: brightness(.9); font-weight: 650; } }
+/* cabecera de la PyG en el verde de la app (antes gris): es lo que da nombre a las columnas y tiene que mandar sobre los bloques de color */
+table.rep.pyg th { background: var(--accent); color: #fff; font-weight: 650; letter-spacing: .02em; border-bottom: 0; }
+table.rep.pyg th:first-child { background: var(--accent); }
+table.rep.pyg th.xcol { color: #fff; }
+@media (prefers-color-scheme: dark) { table.rep.pyg th, table.rep.pyg th.xcol { color: #0f1311; } }
